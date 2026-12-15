@@ -32,8 +32,7 @@ import org.hl7.fhir.sushi.utils.Puns;
  *
  * <p>Deliberate differences (PORTING D7, docs/core-divergences.md T3): the latest-version check is off unless enabled
  * ({@code -Dsushi.versionCheck=true} / {@code SUSHI_VERSION_CHECK=true}); it queries the npm registry over HTTPS
- * instead of running {@code npm view}. {@code --require-latest} checks that this sushi.jar is from the latest
- * fhir-ig-tools release (GitHub), not that npm has no newer fsh-sushi.
+ * instead of running {@code npm view}. Publisher pins and freshness checks refer to upstream SUSHI.
  */
 public final class App {
   private App() {}
@@ -69,7 +68,7 @@ public final class App {
   }
 
   /** Runs the CLI and returns the process exit code (never calls System.exit). */
-  public static int run(String[] args) {
+  public static synchronized int run(String[] args) {
     return run(args, chalkEnabled());
   }
 
@@ -191,6 +190,8 @@ public final class App {
         -p, --preprocessed       output FSH produced by preprocessing steps
         -r, --require-latest     exit with error if this is not the latest version of
                                  SUSHI (default: false)
+            --sushi-version <v>  require this exact upstream SUSHI version
+            --require-latest-port  check the Java tools release on GitHub
         -s, --snapshot           generate snapshot in Structure Definition output
                                  (default: false)
         -c, --config <config>    override elements in sushi-config.yaml (supported:
@@ -237,13 +238,15 @@ public final class App {
   /** One option of a command: short flag, long flag, value placeholder (null for booleans). */
   record Opt(String shortFlag, String longFlag, String arg, String key) {
     String flags() {
-      return shortFlag + ", " + longFlag + (arg != null ? " " + arg : "");
+      return (shortFlag.isEmpty() ? "" : shortFlag + ", ") + longFlag + (arg != null ? " " + arg : "");
     }
   }
 
   static final List<Opt> BUILD_OPTS = List.of(
       new Opt("-l", "--log-level", "<level>", "logLevel"), new Opt("-o", "--out", "<out>", "out"),
       new Opt("-p", "--preprocessed", null, "preprocessed"), new Opt("-r", "--require-latest", null, "requireLatest"),
+      new Opt("", "--sushi-version", "<v>", "sushiVersion"),
+      new Opt("", "--require-latest-port", null, "requireLatestPort"),
       new Opt("-s", "--snapshot", null, "snapshot"), new Opt("-c", "--config", "<config>", "config"),
       new Opt("-i", "--init", null, "init"));
   static final List<Opt> INIT_OPTS = List.of(
@@ -258,6 +261,8 @@ public final class App {
     String out;
     boolean preprocessed;
     boolean requireLatest;
+    boolean requireLatestPort;
+    String sushiVersion;
     boolean snapshot;
     boolean isDefault;
     boolean autoInitialize;
@@ -409,6 +414,8 @@ public final class App {
       }
       case "out" -> o.out = value;
       case "preprocessed" -> o.preprocessed = true;
+      case "sushiVersion" -> o.sushiVersion = value;
+      case "requireLatestPort" -> o.requireLatestPort = true;
       case "requireLatest" -> o.requireLatest = true;
       case "snapshot" -> o.snapshot = true;
       case "default" -> o.isDefault = true;
@@ -484,16 +491,25 @@ public final class App {
     // The version check hits the network, so only wait on it where the result is needed
     boolean checkVersion = Processing.versionCheckEnabled();
     Processing.SushiVersions sushiVersions = null;
+    if (program.sushiVersion != null && !Processing.SUSHI_VERSION.equals(program.sushiVersion)) {
+      logger.error("Unsupported SUSHI version " + program.sushiVersion + ". This Java port implements "
+          + Processing.SUSHI_VERSION + ".");
+      throw new Exit(1);
+    }
     if (program.requireLatest) {
-      // The port's releases are fhir-ig-tools releases, not npm's fsh-sushi (core-divergences.md T3)
+      sushiVersions = Processing.checkSushiVersion(true);
+      if (!sushiVersions.current().equals(sushiVersions.latest())) {
+        logger.error("Current SUSHI version (" + sushiVersions.current() + ") is not the latest version ("
+            + (sushiVersions.latest() == null ? "undetermined" : sushiVersions.latest()) + ").");
+        throw new Exit(1);
+      }
+    }
+    if (program.requireLatestPort) {
+      logger.info("  --require-latest-port");
       Processing.PortReleaseCheck release = Processing.checkLatestPortRelease();
       if (!release.ok()) {
         logger.error(release.message());
         throw new Exit(1);
-      }
-      if (!checkVersion) {
-        // the latest port release: no version block in the summary, as TS when it runs the latest release
-        sushiVersions = Processing.checkSushiVersion(false);
       }
     }
 

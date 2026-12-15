@@ -13,6 +13,21 @@ curl -fLO https://github.com/jmandel/fhir-ig-tools/releases/latest/download/jeky
 java -jar publisher.jar -ig . -jekyll "$PWD/jekyll-shim"    # first run fetches and verifies jekyll.jar, then works offline
 ```
 
+### Publisher configuration in this source revision
+
+Build the current jar and point the source checkout wrapper at it when testing a publisher that
+passes `build --safe --source DIR --config FILE --destination DIR`. Earlier release wrappers may
+download a jar without this interface. The CLI accepts one explicit YAML file. The equivalent
+embedded options are `new Shim.Options().safe(true).configFile(file).timeZone(zone)`.
+An explicit file is required to exist. Empty YAML supplies an empty configuration. Safe mode
+sets `site.safe` and skips local configuration discovery. The Java renderer has no Ruby plugin
+loader. This option alone gives no guarantee about active content in a finished site.
+
+Use `--timezone UTC` for reproducible comparisons. The default follows the host, and a build's
+zone is scoped to its own workers. Render parallelism defaults to the smaller of eight and the
+number of available processors. Override with `SHIM_RENDER_THREADS` or `Options.renderThreads`.
+Interruption waits for writers to finish. Use an isolated JVM for a hard deadline.
+
 ## Why
 
 To render an IG's narrative pages, the publisher writes `temp/pages` and runs `jekyll build`. That puts

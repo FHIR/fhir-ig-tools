@@ -34,9 +34,42 @@ public final class Shim {
   public static final class Options {
     private Consumer<String> log = System.out::println;
     private IncludeProvider includeProvider;
-    private int renderThreads; // 0 = SHIM_RENDER_THREADS or the CPU count
+    private Path configFile;
+    private boolean safe;
+    private java.time.ZoneId timeZone;
+    private int renderThreads; // 0 = SHIM_RENDER_THREADS or up to eight CPUs
     private boolean rescanStatics;
     private MarkdownSafety markdownSafety = MarkdownSafety.STRIP_WARN;
+
+    /** Read only this configuration, even when it contains an empty YAML document. */
+    public Options configFile(Path file) {
+      this.configFile = Objects.requireNonNull(file);
+      return this;
+    }
+
+    public Path configFile() {
+      return configFile;
+    }
+
+    /** Java has no Ruby plugin loader. Safe builds also disable implicit site configuration. */
+    public Options safe(boolean enabled) {
+      safe = enabled;
+      return this;
+    }
+
+    public boolean safe() {
+      return safe;
+    }
+
+    /** Local date/time for this build only. The default is the host zone. */
+    public Options timeZone(java.time.ZoneId zone) {
+      timeZone = Objects.requireNonNull(zone);
+      return this;
+    }
+
+    public java.time.ZoneId timeZone() {
+      return timeZone;
+    }
 
     /** Receives each console line (no trailing newline), in Jekyll's order. */
     public Options log(Consumer<String> log) {
@@ -50,7 +83,7 @@ public final class Shim {
       return this;
     }
 
-    /** Page render parallelism (default: env SHIM_RENDER_THREADS, else the CPU count). */
+    /** Page render parallelism (default: env SHIM_RENDER_THREADS, else up to eight CPUs). */
     public Options renderThreads(int n) {
       this.renderThreads = n;
       return this;

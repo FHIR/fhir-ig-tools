@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.hl7.fhir.jekyll.Shim;
 import org.hl7.fhir.jekyll.ShimException;
@@ -15,25 +16,52 @@ import org.hl7.fhir.jekyll.ShimException;
 public final class Builder {
   private Builder() {}
 
+  // Never return a workspace to the caller while it still has live writers.
+  private static InterruptedException joinWorker(Thread worker, AtomicBoolean cancelled) {
+    InterruptedException interrupted = null;
+    while (worker.isAlive()) {
+      try {
+        worker.join();
+      } catch (InterruptedException e) {
+        cancelled.set(true);
+        interrupted = e;
+        worker.interrupt();
+      }
+    }
+    if (interrupted != null) Thread.currentThread().interrupt();
+    return interrupted;
+  }
+
+  static void stopWorkers(java.util.concurrent.ExecutorService workers) {
+    workers.shutdownNow();
+    boolean interrupted = false;
+    while (!workers.isTerminated()) {
+      try {
+        workers.awaitTermination(1, java.util.concurrent.TimeUnit.MINUTES);
+      } catch (InterruptedException e) {
+        interrupted = true;
+      }
+    }
+    if (interrupted) Thread.currentThread().interrupt();
+  }
+
   /** Runs {@link #buildHere} on a thread with a large stack (deep Liquid/kramdown recursion needs no -Xss). */
   public static Shim.Result build(Path source, Path dest, Shim.Options options) throws ShimException {
+    AtomicBoolean cancelled = new AtomicBoolean();
     Object[] out = new Object[1];
     Throwable[] failure = new Throwable[1];
-    Thread t = new Thread(null, () -> {
+    java.time.ZoneId zone = options.timeZone() == null
+        ? org.hl7.fhir.jekyll.liquid.RubyTime.buildZone() : options.timeZone();
+    Thread t = new Thread(null, () -> org.hl7.fhir.jekyll.liquid.RubyTime.inZone(zone, () -> {
       try {
-        out[0] = buildHere(source, dest, options);
+        out[0] = buildHere(source, dest, options, cancelled);
       } catch (Throwable e) {
         failure[0] = e;
       }
-    }, "jekyll-shim", 512L << 20);
+    }), "jekyll-shim", 512L << 20);
     t.start();
-    try {
-      t.join();
-    } catch (InterruptedException e) {
-      t.interrupt();
-      Thread.currentThread().interrupt();
-      throw new ShimException("interrupted", e, false);
-    }
+    InterruptedException interruption = joinWorker(t, cancelled);
+    if (interruption != null) throw new ShimException("interrupted", interruption, false);
     if (failure[0] instanceof ShimException) {
       throw (ShimException) failure[0];
     }
@@ -47,12 +75,21 @@ public final class Builder {
    * The build on the calling thread. Logs "Liquid Exception: …" and the --trace hint, then throws a
    * render-failure {@link ShimException}, where Jekyll exits 1; other failures propagate as thrown.
    */
-  static Shim.Result buildHere(Path source, Path dest, Shim.Options options) throws Exception {
+  static Shim.Result buildHere(Path source, Path dest, Shim.Options options, AtomicBoolean cancelled) throws Exception {
     Consumer<String> log = options.log();
     long t0 = System.nanoTime();
-    Site site = new Site(source, dest);
-    Path cfg = site.source.resolve("_config.yml");
-    log.accept("Configuration file: " + (cfg.toFile().isFile() ? cfg : "none"));
+    Path cfg = options.configFile();
+    java.util.Map<String, Object> config = cfg == null ? null : Site.readConfig(cfg);
+    if (options.safe()) {
+      if (config == null) config = new java.util.LinkedHashMap<>();
+      config.put("safe", true);
+    }
+    Site site = new Site(source, dest, config, null);
+    if (cfg == null && !options.safe()) {
+      Path implicit = site.source.resolve("_config.yml");
+      if (implicit.toFile().isFile()) cfg = implicit;
+    }
+    log.accept("Configuration file: " + (cfg == null ? "none" : cfg));
     log.accept("            Source: " + site.source);
     log.accept("       Destination: " + site.dest);
     log.accept(" Incremental build: disabled. Enable with --incremental");
@@ -86,7 +123,7 @@ public final class Builder {
       try {
         Main.renderAll(site, renderer, options.renderThreads() > 0 ? options.renderThreads() : Main.renderThreads());
       } finally {
-        statics.join(); // never leave the copier running behind a failure
+        joinWorker(statics, cancelled);
       }
       d = System.nanoTime();
       for (Site.Page p : site.pages) {
@@ -105,7 +142,9 @@ public final class Builder {
       if (options.rescanStaticsAfterRender()) {
         late = site.copyLateStatics();
       }
-      site.commitOutput(); // only now does the destination change (a failed build leaves it as it was)
+      // A callback may have consumed the worker interrupt. Cancellation still belongs to the caller.
+      if (cancelled.get() || Thread.currentThread().isInterrupted()) throw new InterruptedException("build cancelled");
+      site.commitOutput();
       committed = true;
       e = System.nanoTime();
       if (timing) {

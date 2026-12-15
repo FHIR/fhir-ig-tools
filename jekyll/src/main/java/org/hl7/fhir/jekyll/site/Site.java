@@ -179,28 +179,29 @@ public final class Site {
     return out;
   }
 
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> readConfig(Path file) {
+    Object yaml = org.hl7.fhir.jekyll.yaml.Yaml.loadFile(file);
+    if (yaml == null || Boolean.FALSE.equals(yaml)) return new LinkedHashMap<>();
+    if (yaml instanceof Map) return new LinkedHashMap<>((Map<String, Object>) yaml);
+    throw new IllegalArgumentException("Configuration file: (INVALID) " + file);
+  }
+
   public Site(Path source, Path dest) {
     this(source, dest, null, null);
   }
 
   /**
-   * @param userConfig if non-null, used instead of reading _config.yml (tests)
+   * @param userConfig if non-null, used instead of reading _config.yml
    * @param dataOverride if non-null, used as site.data instead of reading _data (tests)
    */
   @SuppressWarnings("unchecked")
   public Site(Path source, Path dest, Map<String, Object> userConfig, Map<String, Object> dataOverride) {
     this.source = source.toAbsolutePath().normalize();
     this.dest = dest.toAbsolutePath().normalize();
-    Map<String, Object> user = userConfig != null ? userConfig : new LinkedHashMap<>();
     Path cfgFile = this.source.resolve("_config.yml");
-    if (userConfig == null && Files.isRegularFile(cfgFile)) {
-      Object y = org.hl7.fhir.jekyll.yaml.Yaml.loadFile(cfgFile); // SafeYAML.load_file(file) || {}
-      if (y instanceof Map) {
-        user = (Map<String, Object>) y;
-      } else if (y != null && y != Boolean.FALSE) {
-        throw new IllegalArgumentException("Configuration file: (INVALID) " + cfgFile);
-      }
-    }
+    Map<String, Object> user = userConfig != null ? userConfig
+        : Files.isRegularFile(cfgFile) ? readConfig(cfgFile) : Map.of();
     Map<String, Object> cfg = JekyllConfig.build(user, this.source.toString(), this.dest.toString());
     this.config = cfg;
     this.exclude = new ArrayList<>(stringList(cfg.get("exclude")));
@@ -640,7 +641,9 @@ public final class Site {
   }
 
   static void runParallel(List<java.util.concurrent.Callable<Void>> jobs, int threads) throws IOException {
-    java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads);
+    java.time.ZoneId zone = org.hl7.fhir.jekyll.liquid.RubyTime.buildZone();
+    java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads,
+        task -> new Thread(() -> org.hl7.fhir.jekyll.liquid.RubyTime.inZone(zone, task), "jekyll-io"));
     try {
       for (java.util.concurrent.Future<Void> f : ex.invokeAll(jobs)) {
         try {
@@ -660,7 +663,7 @@ public final class Site {
       Thread.currentThread().interrupt();
       throw new IOException(e);
     } finally {
-      ex.shutdownNow();
+      Builder.stopWorkers(ex);
     }
   }
 

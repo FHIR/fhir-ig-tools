@@ -1,0 +1,33 @@
+# Publisher trial consumer
+
+This standalone Maven build resolves the thin SUSHI and Jekyll artifacts through their published
+POM structure. It is outside the reactor and is not a change to the publisher. From the repo root
+run the following commands using the same Maven repository for both steps.
+
+```sh
+mvn -B -ntp -Drevision=0.0.1-review01 clean install
+mvn -B -ntp -f integration/publisher-consumer/pom.xml -Dtools.version=0.0.1-review01 verify
+```
+
+To qualify a deployed candidate, run just the second command against the intended repository with
+its real version and a fresh local Maven cache. CI uses the versioned install in its temporary cache.
+
+[PublisherTrial](src/main/java/org/hl7/fhir/trial/PublisherTrial.java) demonstrates separate Java processes
+on a plain Java classpath. Run with an existing scratch root outside the source and a disposable IG copy.
+Pass the version read from fsh.ini or null, the build mode, and a positive timeout. AUTOBUILD and
+PUBLICATION require the upstream check. Supply the publisher-owned YAML and chosen zone for Jekyll.
+The host must carry its file, network and package policies into each child before use in a build service.
+This reference consumer does not transfer in-memory publisher policy.
+
+Each invocation gets a fresh directory, build.log, and a pending output. Only a successful process
+can return a complete directory. Keep the previous result until the next call succeeds. The host owns
+retention and cleanup, including failed or timed-out workspaces. Never point the next stage at pending.
+For SUSHI, merge the result into the trial IG before preparing publisher pages, including any generated
+input/pagecontent. No existing IG output is replaced by this example.
+
+For two independent completed IG builds, run
+`python -B scripts/compare_publisher.py REFERENCE_IG CANDIDATE_IG` from the repository root.
+Both roots need fsh-generated and output. The comparison normalizes rendered HTML with domdiff,
+compares other files byte-for-byte, and identifies changed IG resource indexes. It deliberately
+reports volatile QA or timestamp differences for review. Keep the original build logs for independent
+warning and exit-status comparisons.

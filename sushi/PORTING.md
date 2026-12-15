@@ -43,9 +43,9 @@ SUSHI_BUILD_DIR=$VMDATA/sushi-port/build/<name> scripts/build.sh ...   # target 
 code. No other third-party libraries, and **no ANTLR at runtime**.
 | dependency | scope | version | why |
 |---|---|---|---|
-| `ca.uhn.hapi.fhir:org.hl7.fhir.utilities` | compile (on main since WP-8 day 1) | **7.0.6** (release matching the publisher toolchain's 7.0.7-SNAPSHOT) | package cache (`FilesystemPackageCacheManager`, same `~/.fhir/packages` layout), registry/`PackageClient`, `NpmPackage` reading, **package/version resolution as is** (owner decision, see D1a), `VersionUtilities`, ini |
+| `ca.uhn.hapi.fhir:org.hl7.fhir.utilities` | compile (on main since WP-8 day 1) | **7.0.10** (release matching the publisher toolchain's 7.0.10) | package cache (`FilesystemPackageCacheManager`, same `~/.fhir/packages` layout), registry/`PackageClient`, `NpmPackage` reading, **package/version resolution as is** (owner decision, see D1a), `VersionUtilities`, ini |
 | `org.apache.commons:commons-compress` | **runtime** | 1.26.0 (= publisher's) | optional in core's pom, needed by core's package cache to unpack .tgz packages; not imported by our code |
-| `ca.uhn.hapi.fhir:org.hl7.fhir.r4`/`r4b`/`r5` | compile | 7.0.6 | only their `formats.XmlParser`/`JsonParser`: predefined resources and a legacy `ig.xml` in FHIR XML are read with core (`fhirdefs.FhirXml`; owner decision, replacing the earlier port of fhir-tool's xmlToObj; docs/core-divergences.md C6). r5 without jgit, nimbus-jose-jwt and plantuml-mit, which its parsers don't use |
+| `ca.uhn.hapi.fhir:org.hl7.fhir.r4`/`r4b`/`r5` | compile | 7.0.10 | only their `formats.XmlParser`/`JsonParser`: predefined resources and a legacy `ig.xml` in FHIR XML are read with core (`fhirdefs.FhirXml`; owner decision, replacing the earlier port of fhir-tool's xmlToObj; docs/core-divergences.md C6). r5 without jgit, nimbus-jose-jwt and plantuml-mit, which its parsers don't use |
 | `org.codelibs:xpp3` | compile | 1.1.4c.0 (= core's) | optional in core's poms; the XML pull parser core's XmlParsers need; not imported by our code |
 | `org.antlr:antlr4-runtime` | **test** | 4.13.2 (= publisher's) | oracle parser generated from SUSHI's unmodified `.g4` files (`src/test/antlr4`) |
 | `org.junit.jupiter:junit-jupiter` | test | 5.11.4 | tests |

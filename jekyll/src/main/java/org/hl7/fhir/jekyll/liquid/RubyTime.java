@@ -16,6 +16,24 @@ import java.util.Locale;
 public final class RubyTime implements Comparable<RubyTime> {
   /** Ruby's local time zone (ENV["TZ"]); defaults to the JVM default zone. */
   public static volatile ZoneId localZone = ZoneId.systemDefault();
+  private static final ThreadLocal<ZoneId> BUILD_ZONE = new ThreadLocal<>();
+
+  public static ZoneId buildZone() {
+    ZoneId zone = BUILD_ZONE.get();
+    return zone == null ? localZone : zone;
+  }
+
+  /** Scope to the dedicated build and worker threads, including callbacks on those threads. */
+  public static void inZone(ZoneId zone, Runnable work) {
+    ZoneId previous = BUILD_ZONE.get();
+    try {
+      BUILD_ZONE.set(zone);
+      work.run();
+    } finally {
+      if (previous == null) BUILD_ZONE.remove();
+      else BUILD_ZONE.set(previous);
+    }
+  }
 
   private final long epochSecond;
   private final int nano;
@@ -42,7 +60,7 @@ public final class RubyTime implements Comparable<RubyTime> {
 
   /** A local time for the instant. */
   public static RubyTime ofInstant(Instant i) {
-    ZonedDateTime z = i.atZone(localZone);
+    ZonedDateTime z = i.atZone(buildZone());
     return new RubyTime(i.getEpochSecond(), i.getNano(), z.getOffset(), false, zoneAbbrev(z));
   }
 

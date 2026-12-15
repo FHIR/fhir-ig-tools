@@ -31,13 +31,11 @@ folder on the `PATH` (the publisher runs `cmd /C sushi ...`).
   `npx fsh-sushi@<version>` instead of `sushi`, so the wrapper is not used for that IG.
 - **Caveat: npm path.** If the publisher is configured with an npm path (`FhirSettings`), it puts that folder
   first on the `PATH` it gives SUSHI, so an npm-installed `sushi` there wins over the wrapper.
-- **`--require-latest`** (the publisher adds it in its CI build mode). TypeScript SUSHI fails when npm lists a newer
-  `fsh-sushi`; the port instead checks that its `sushi.jar` is from the **latest fhir-ig-tools release**
-  (`https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest`, through `ManagedWebAccess`), so a new TS
-  SUSHI on npm doesn't break builds, and a new release of this port does, as a new `fsh-sushi` does for TS. Like TS,
-  it fails when the latest release can't be determined (no network) and for a development build (`-SNAPSHOT`). A
-  build records its release from the tag (`-Dsushi.release=`; [`docs/core-divergences.md`](docs/core-divergences.md)
-  T3).
+- **Publisher version policy.** Pass `--sushi-version 3.21.1` to check an exact upstream pin before writing.
+  `--require-latest` requires the same version as the npm registry's latest fsh-sushi release. An unavailable
+  registry or mismatch stops the build. Local unpinned builds skip this check by default.
+  `--require-latest-port` separately checks the Java tools release on GitHub. This is the previous behavior
+  of `--require-latest`. The upstream check alone does not certify a Java release for publication.
 - Offline machines: put `sushi.jar` next to the wrapper, or set `FHIR_IG_SUSHI_JAR=/path/to/sushi.jar`.
   `FHIR_IG_SUSHI_URL` overrides the download URL, `FHIR_IG_SUSHI_HOME` moves the cache, `SUSHI_JAVA_OPTS` adds JVM
   options. Without the wrapper: `java -jar sushi.jar path/to/ig`.
@@ -58,7 +56,7 @@ the same arguments, files, messages and exit status (returned), and everything i
 `output`, uncoloured. Runs are serialized (SUSHI's logger is process-wide; each run starts from a clean one), only
 `build` is accepted, and nothing else is shared with the caller: SUSHI opens its own package cache and uses
 `ManagedWebAccess` as the caller configured it. Pass absolute paths. There is no timeout in process. The dependency
-is the thin `fhir-ig-sushi` jar plus `fhir-ig-common`, with the caller's org.hl7.fhir.core (7.0.6 or later).
+is the thin `fhir-ig-sushi` jar plus `fhir-ig-common`, with the caller's org.hl7.fhir.core (7.0.10 or later).
 
 ## Why
 

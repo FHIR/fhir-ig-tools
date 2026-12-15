@@ -29,6 +29,8 @@ jobs:
           cache: maven
       - name: Build (Maven, all modules; JUnit incl. SUSHI's; jekyll/target/jekyll.jar, sushi/target/sushi.jar)
         run: ./build.sh -B -ntp package
+      - name: Publisher comparison checks
+        run: python3 -B scripts/test_compare_publisher.py
       - name: jekyll.jar and sushi.jar class files target Java 17
         run: |
           v=$(unzip -p jekyll/target/jekyll.jar org/hl7/fhir/jekyll/site/Main.class | od -An -j6 -N2 -tu1 | awk '{print $1 * 256 + $2}')
@@ -68,8 +70,20 @@ jobs:
             p="$R/$a/0.0.1/$a-0.0.1.pom"; ls "$p"
             if grep -q '${revision}' "$p"; then echo "unresolved \${revision} in $p"; exit 1; fi
           done
+          mvn -B -ntp -f integration/publisher-consumer/pom.xml -Dtools.version=0.0.1 -Dmaven.repo.local="$RUNNER_TEMP/m2-rev" verify
           ./build.sh -B -q -ntp -DskipTests package   # and the default build is the -SNAPSHOT again
           ls common/target/fhir-ig-common-*-SNAPSHOT.jar
+
+  windows-sushi:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: mvn -B -ntp -pl sushi -am test
 
   shim:
     name: jekyll.jar / ${{ matrix.os }} / JDK ${{ matrix.java }}

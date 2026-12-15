@@ -3211,7 +3211,7 @@ class IGExporterIGTest {
     @DisplayName("IGExporter #customized-ig-with-nested-resources should warn on deeply nested resources")
     void shouldWarnOnDeeplyNestedResources() {
       exporter.export(tempOut);
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       assertTrue(warning.contains("The following files were not added to the ImplementationGuide JSON"));
       assertTrue(warning.contains(path.join("nested1", "StructureDefinition-MyTitlePatient.json")));
       assertTrue(warning.contains(path.join("nested2", "ValueSet-MyVS.json")));
@@ -3228,7 +3228,7 @@ class IGExporterIGTest {
       fixtures = path.join(__dirname, "fixtures", "customized-ig-with-nested-resources");
       defs.loadCustomResources(path.join(fixtures, "input"));
       exporter.export(tempOut);
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       assertTrue(warning.contains("The following files were not added to the ImplementationGuide JSON"));
       assertTrue(warning.contains(path.join("nested1", "StructureDefinition-MyTitlePatient.json")));
       assertTrue(warning.contains(path.join("nested2", "ValueSet-MyVS.json")));
@@ -3254,7 +3254,7 @@ class IGExporterIGTest {
       exporter = new IGExporter(pkg, defs, path.resolve(fixtures));
       exporter.export(tempOut);
       assertEquals(1, loggerSpy.getAllMessages("warn").size());
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       assertFalse(warning.contains(path.join("path-resource-double-nest", "john", "Patient-John.json")));
       assertFalse(warning.contains(path.join("path-resource-double-nest", "jack", "examples", "Patient-Jack.json")));
     }
@@ -3274,10 +3274,10 @@ class IGExporterIGTest {
       exporter = new IGExporter(pkg, defs, path.resolve(fixtures));
       exporter.export(tempOut);
       assertEquals(1, loggerSpy.getAllMessages("warn").size());
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       var warningLines = Arrays.asList(warning.split("\n", -1));
       List<Object> johnLine = filter(warningLines, (w) -> Js.truthy(((String) w).contains(path.join("path-resource-double-nest", "john", "Patient-John.json"))));
-      List<Object> jackLine = filter(warningLines, (w) -> Js.truthy(((String) w).contains(path.join("path-resource-double-nest", "john", "Patient-John.json"))));
+      List<Object> jackLine = filter(warningLines, (w) -> Js.truthy(((String) w).contains(path.join("path-resource-double-nest", "jack", "examples", "Patient-Jack.json"))));
       // Check that both nested files are logged in the warning, but check that they're only there once
       assertEquals(1, johnLine.size());
       assertEquals(1, jackLine.size());

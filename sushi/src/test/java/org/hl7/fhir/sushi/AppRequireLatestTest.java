@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code sushi build --require-latest} (the IG Publisher passes it on the ci-build): the port checks the latest
+ * {@code sushi build --require-latest-port}: the port checks the latest
  * fhir-ig-tools release, not npm's fsh-sushi (docs/core-divergences.md T3). The release fetch is stubbed.
  */
 class AppRequireLatestTest {
@@ -42,10 +42,43 @@ class AppRequireLatestTest {
     return buf.toString(StandardCharsets.UTF_8);
   }
 
+  @Test void publisherPinsAndFreshnessUseUpstreamBeforeWriting() throws Exception {
+    Path previous = Files.createDirectories(dir.resolve("fsh-generated")).resolve("previous.json");
+    Files.writeString(previous, "previous");
+    Files.createDirectories(dir.resolve("input/fsh"));
+    Processing.VersionSources saved = Processing.versionSources;
+    try {
+      Processing.releaseSource = url -> { throw new AssertionError("Unexpected tools release check"); };
+      for (String latest : new String[] {"99.0.0", null, Processing.SUSHI_VERSION}) {
+        Processing.versionSources = new Processing.VersionSources() {
+          public String npmView() { return latest; }
+          public Object registryGet(String url) throws Exception { throw new java.io.IOException("offline"); }
+        };
+        buf.reset();
+        int result = App.runInProcess(new String[] {"build", dir.toString(), "-o", dir.toString(),
+            "--sushi-version", Processing.SUSHI_VERSION, "--require-latest"}, App.out);
+        if (Processing.SUSHI_VERSION.equals(latest)) {
+          assertEquals(0, result, output());
+        } else {
+          assertEquals(1, result);
+          assertTrue(output().contains(latest == null ? "undetermined" : latest), output());
+          assertEquals("previous", Files.readString(previous));
+        }
+      }
+      Files.writeString(previous, "previous");
+      buf.reset();
+      assertEquals(1, App.runInProcess(new String[] {"build", dir.toString(), "--sushi-version=1.2.3"}, App.out));
+      assertTrue(output().contains("Unsupported SUSHI version 1.2.3"), output());
+      assertEquals("previous", Files.readString(previous));
+    } finally {
+      Processing.versionSources = saved;
+    }
+  }
+
   @Test void failsWhenANewerReleaseHasSushi() {
     Processing.releaseSource = url -> org.hl7.fhir.common.js.Json.parse(
         "{\"tag_name\":\"v99.0.0\",\"assets\":[{\"name\":\"sushi.jar\"}]}");
-    int code = App.run(new String[] {"build", dir.toString(), "--require-latest"});
+    int code = App.run(new String[] {"build", dir.toString(), "--require-latest-port"});
     assertEquals(1, code);
     assertTrue(output().contains("is not the latest version"), output());
     assertTrue(output().contains("the latest fhir-ig-tools release is 99.0.0."), output());
@@ -56,7 +89,7 @@ class AppRequireLatestTest {
     Processing.releaseSource = url -> {
       throw new java.io.IOException("Request failed with status code 503");
     };
-    int code = App.run(new String[] {"build", dir.toString(), "--require-latest"});
+    int code = App.run(new String[] {"build", dir.toString(), "--require-latest-port"});
     assertEquals(1, code);
     assertTrue(output().contains("could not be checked: the latest fhir-ig-tools release is undetermined"), output());
   }
@@ -67,9 +100,9 @@ class AppRequireLatestTest {
     Processing.releaseSource = url -> org.hl7.fhir.common.js.Json.parse(
         "{\"tag_name\":\"v0.1.0\",\"assets\":[{\"name\":\"jekyll.jar\"}]}");
     Files.createDirectories(dir.resolve("input/fsh"));
-    App.run(new String[] {"build", dir.toString(), "--require-latest"});
+    App.run(new String[] {"build", dir.toString(), "--require-latest-port"});
     assertFalse(output().contains("is not the latest version"), output());
     assertFalse(output().contains("could not be checked"), output());
-    assertTrue(output().contains("--require-latest"), output());
+    assertTrue(output().contains("--require-latest-port"), output());
   }
 }

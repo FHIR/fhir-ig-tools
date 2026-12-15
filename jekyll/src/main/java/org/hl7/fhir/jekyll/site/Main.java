@@ -1,6 +1,7 @@
 package org.hl7.fhir.jekyll.site;
 
 import java.nio.file.Path;
+import org.hl7.fhir.jekyll.liquid.RubyTime;
 import java.util.Locale;
 import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
 
@@ -9,14 +10,14 @@ import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
  * with the working directory set to temp/pages). Prints Jekyll's console lines; the publisher
  * keys on "Source:", "Liquid Exception:" and "done in" (PublisherGenerator#passJekyllFilter).
  *
- * usage: build [--source DIR] (--destination|-d) DIR
+ * usage: build [--safe] [--config FILE] [--timezone ZONE] [--source DIR] (--destination|-d) DIR
  */
 public final class Main {
   private Main() {}
 
   static int renderThreads() {
     String v = System.getenv("SHIM_RENDER_THREADS");
-    return v != null ? Integer.parseInt(v) : Math.max(1, Runtime.getRuntime().availableProcessors());
+    return v != null ? Integer.parseInt(v) : Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
   }
 
   /** Renders pages in parallel (each thread has its own include-template cache); errors surface in page order. */
@@ -31,8 +32,9 @@ public final class Main {
       }
       return;
     }
+    java.time.ZoneId zone = RubyTime.buildZone();
     java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
-      Thread t = new Thread(null, r, "render", 64L << 20); // deep Liquid/kramdown recursion headroom
+      Thread t = new Thread(null, () -> RubyTime.inZone(zone, r), "render", 64L << 20); // deep Liquid/kramdown recursion headroom
       t.setDaemon(true);
       return t;
     });
@@ -55,12 +57,7 @@ public final class Main {
         }
       }
     } finally {
-      ex.shutdownNow();
-      // pages already rendering finish (a render isn't interruptible): wait, so nothing writes into the staging
-      // folder after the caller has removed it (Site#abortOutput)
-      while (!ex.awaitTermination(1, java.util.concurrent.TimeUnit.MINUTES)) {
-        // keep waiting
-      }
+      Builder.stopWorkers(ex);
     }
   }
 
@@ -120,6 +117,7 @@ public final class Main {
   public static void main(String[] args) throws Exception {
     Path source = Path.of(".");
     Path dest = null;
+    org.hl7.fhir.jekyll.Shim.Options options = new org.hl7.fhir.jekyll.Shim.Options();
     String safetyMode = null;
     String allowElements = null;
     String blockElements = null;
@@ -142,6 +140,17 @@ public final class Main {
         continue;
       }
       switch (a) {
+        case "--safe": options.safe(true); break;
+        case "--config":
+        case "--timezone":
+          if (++i >= args.length) {
+            System.err.println("missing value for " + a);
+            System.exit(2);
+            return;
+          }
+          if (a.equals("--config")) options.configFile(Path.of(args[i]));
+          else options.timeZone(java.time.ZoneId.of(args[i]));
+          break;
         case "--destination": case "-d": dest = Path.of(args[++i]); break;
         case "--source": case "-s": source = Path.of(args[++i]); break;
         case "--markdown-safety": safetyMode = args[++i]; break;
@@ -171,7 +180,7 @@ public final class Main {
       return;
     }
     try {
-      Builder.build(source, dest, new org.hl7.fhir.jekyll.Shim.Options()
+      Builder.build(source, dest, options
           .log(System.out::println)
           .markdownSafety(safety));
     } catch (org.hl7.fhir.jekyll.ShimException e) {

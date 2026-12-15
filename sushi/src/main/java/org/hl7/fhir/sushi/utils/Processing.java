@@ -1106,7 +1106,7 @@ public final class Processing {
     return new SushiVersions(getLatestSushiVersion(), current);
   }
 
-  // ------------------------------------------------------------------------- --require-latest (port releases)
+  // ------------------------------------------------------------------------- --require-latest-port (port releases)
 
   /** The fhir-ig-tools release this sushi.jar belongs to (release.properties, set by the build); never null. */
   public static String getPortRelease() {
@@ -1123,7 +1123,7 @@ public final class Processing {
     return "unknown";
   }
 
-  /** Where --require-latest asks for the latest release (GitHub's API; -Dsushi.releasesUrl overrides it). */
+  /** Where --require-latest-port asks for the latest release (GitHub's API; -Dsushi.releasesUrl overrides it). */
   public static String portReleasesUrl() {
     return System.getProperty("sushi.releasesUrl", "https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest");
   }
@@ -1142,7 +1142,7 @@ public final class Processing {
   public record PortReleaseCheck(boolean ok, String current, String latest, String message) {}
 
   /**
-   * {@code --require-latest} in the Java port. TS SUSHI checks npm's fsh-sushi; the port's releases are fhir-ig-tools
+   * {@code --require-latest-port} in the Java port. TS SUSHI checks npm's fsh-sushi; the port's releases are fhir-ig-tools
    * releases (each has sushi.jar, a port of one SUSHI version), so it checks that this sushi.jar is from the latest
    * fhir-ig-tools release (docs/core-divergences.md T3). Like TS, it fails when the latest version can't be
    * determined. A latest release without a sushi.jar asset (v0.1.0 was Jekyll only) doesn't count as newer.
@@ -1174,7 +1174,7 @@ public final class Processing {
       FshLogger.logger.debug(stack(e));
     }
     String fix = " Upgrade to the latest release (https://github.com/jmandel/fhir-ig-tools/releases/latest: sushi.jar,"
-        + " or the sushi wrapper, which pins its version) or run SUSHI again without the --require-latest flag.";
+        + " or the sushi wrapper, which pins its version) or run SUSHI again without the --require-latest-port flag.";
     if (latest == null) {
       return new PortReleaseCheck(false, current, null, "Current SUSHI version (" + what + ") could not be checked:"
           + " the latest fhir-ig-tools release is undetermined (" + url + ": " + failure + ")." + fix);

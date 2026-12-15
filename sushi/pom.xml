@@ -28,10 +28,10 @@
     <sushi.mainClass>org.hl7.fhir.sushi.App</sushi.mainClass>
     <!-- where target/ goes; -Dsushi.buildDir=... moves it off the checkout -->
     <sushi.buildDir>${project.basedir}/target</sushi.buildDir>
-    <!-- org.hl7.fhir.core release matching the publisher toolchain (7.0.7-SNAPSHOT) -->
-    <hl7.fhir.core.version>7.0.6</hl7.fhir.core.version>
+    <!-- org.hl7.fhir.core release matching the publisher toolchain (7.0.10) -->
+    <hl7.fhir.core.version>7.0.10</hl7.fhir.core.version>
     <!-- the fhir-ig-tools release this sushi.jar belongs to (org/hl7/fhir/sushi/release.properties), checked by sushi
-         require-latest; the release workflow sets it from the tag (sushi.release = the tag without v). Default: the pom version,
+         require-latest-port; the release workflow sets it from the tag (sushi.release = the tag without v). Default: the pom version,
          so a local build reports e.g. 0.3.1-SNAPSHOT, which require-latest treats as a development build -->
     <sushi.release>${project.version}</sushi.release>
   </properties>

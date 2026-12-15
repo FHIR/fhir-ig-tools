@@ -68,7 +68,7 @@ public final class RubyDate implements Comparable<RubyDate>, org.hl7.fhir.jekyll
 
   /** Date#to_time: Time.local(year, mon, mday) of the Gregorian date (local midnight). */
   public RubyTime toTime() {
-    return RubyTime.ofInstant(toLocalDate().atStartOfDay(RubyTime.localZone).toInstant());
+    return RubyTime.ofInstant(toLocalDate().atStartOfDay(RubyTime.buildZone()).toInstant());
   }
 
   /**

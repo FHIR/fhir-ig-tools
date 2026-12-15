@@ -90,6 +90,9 @@ public final class ShimApiCheck {
       check(e.isRenderFailure() && e.getMessage().contains("Include provider failed for '") && e.getMessage().contains("boom"), "provider failure: " + e.getMessage());
     }
     failedBuildLeavesTheDestinationAsItWas(root.resolve("atomic"));
+    publisherConfig(root.resolve("publisher config"));
+    concurrentZones(root.resolve("zones"));
+    interruptedCallerWaitsForWorker(root.resolve("interrupt"));
     System.out.println("ShimApiCheck: " + checks + " checks passed");
   }
 
@@ -134,6 +137,105 @@ public final class ShimApiCheck {
     try (var s = Files.list(dest)) {
       check(s.noneMatch(p -> p.getFileName().toString().startsWith(".jekyll-shim-staging")), "no staging folder left");
     }
+  }
+
+  private static void publisherConfig(Path root) throws Exception {
+    Path src = root.resolve("pages");
+    Path cfg = root.resolve("publisher.yml");
+    Path dest = root.resolve("site");
+    write(src.resolve("index.md"), "---\n---\n\"Hello\" and 'word' <<test>>\n\n"
+        + "* TOC\n{:toc}\n\n## Included\n\n#### Too deep\n");
+    write(src.resolve("filter.html"), "---\n---\n{{ site.safe }}|{{ site.title }}|{{ '<<test>>' | markdownify }}");
+    write(cfg, "kramdown:\n  toc_levels: 1..3\n  smart_quotes: ['apos', 'apos', 'quot', 'quot']\n"
+        + "  typographic_symbols:\n    laquo: '<<'\n    raquo: '>>'\n");
+    org.hl7.fhir.jekyll.site.Main.main(new String[] {"build", "--safe", "--source", src.toString(),
+        "--config", cfg.toString(), "--destination", dest.toString()});
+    String html = read(dest.resolve("index.html"));
+    check(html.contains("\"Hello\" and 'word' &lt;&lt;test&gt;&gt;"), html);
+    check(html.contains("href=\"#included\"") && !html.contains("href=\"#too-deep\""), html);
+    check(read(dest.resolve("filter.html")).contains("true||<p>&lt;&lt;test&gt;&gt;</p>"), "markdownify");
+    write(src.resolve("_config.yml"), "title: local\n");
+    write(cfg, "");
+    Shim.Options options = new Shim.Options().safe(true).configFile(cfg).log(line -> {});
+    Shim.build(src, dest, options);
+    check(read(dest.resolve("filter.html")).startsWith("true||"), "empty explicit config overrides local");
+    Files.delete(cfg);
+    try {
+      Shim.build(src, dest, options);
+      check(false, "missing explicit config");
+    } catch (ShimException expected) {
+      check(!expected.isRenderFailure(), "config failure before rendering");
+    }
+  }
+
+  private static void concurrentZones(Path root) throws Exception {
+    Path src = root.resolve("pages");
+    String page = "---\n---\n{{ 0 | date: '%Y-%m-%d %H:%M' }}|"
+        + "{{ '2026-03-08T08:00:00Z' | date_to_xmlschema }}";
+    write(src.resolve("a.html"), page);
+    write(src.resolve("b.html"), page);
+    var original = java.time.ZoneId.systemDefault();
+    var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+    try {
+      var results = new java.util.ArrayList<java.util.concurrent.Future<String>>();
+      for (String zone : java.util.List.of("UTC", "America/Chicago")) {
+        results.add(pool.submit(() -> {
+          Path dest = root.resolve(zone);
+          Shim.build(src, dest, new Shim.Options().timeZone(java.time.ZoneId.of(zone)).renderThreads(2).log(l -> {}));
+          return read(dest.resolve("a.html"));
+        }));
+      }
+      String utc = results.get(0).get();
+      String chicago = results.get(1).get();
+      check(utc.startsWith("1970-01-01 00:00|2026-03-08T08:00:00+00:00"), utc);
+      check(chicago.startsWith("1969-12-31 18:00|2026-03-08T03:00:00-05:00"), chicago);
+      check(original.equals(java.time.ZoneId.systemDefault()), "unchanged JVM time zone");
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  private static void interruptedCallerWaitsForWorker(Path root) throws Exception {
+    Path src = root.resolve("src");
+    Path dest = root.resolve("out");
+    write(src.resolve("page.html"), "---\n---\nok");
+    var ready = new java.util.concurrent.CountDownLatch(1);
+    var cancelled = new java.util.concurrent.CountDownLatch(1);
+    var release = new java.util.concurrent.CountDownLatch(1);
+    var observed = new java.util.concurrent.atomic.AtomicBoolean();
+    Thread caller = new Thread(() -> {
+      try {
+        Shim.build(src, dest, new Shim.Options().log(line -> {
+          if (ready.getCount() == 0) return;
+          ready.countDown();
+          try {
+            release.await();
+          } catch (InterruptedException expected) {
+            cancelled.countDown();
+            try {
+              release.await();
+            } catch (InterruptedException again) {
+              throw new AssertionError(again);
+            }
+            // Deliberately consume the interrupt. The build must remember the cancellation.
+          }
+        }));
+      } catch (ShimException expected) {
+        observed.set(Thread.currentThread().isInterrupted());
+      }
+    });
+    caller.start();
+    try {
+      check(ready.await(10, java.util.concurrent.TimeUnit.SECONDS), "worker started");
+      caller.interrupt();
+      check(cancelled.await(10, java.util.concurrent.TimeUnit.SECONDS), "worker interrupted");
+      caller.join(100);
+      check(caller.isAlive(), "interrupted caller must wait for worker");
+    } finally {
+      release.countDown();
+    }
+    caller.join(10000);
+    check(!caller.isAlive() && observed.get() && !Files.exists(dest), "cancelled without committing");
   }
 
   private static Map<String, String> snapshot(Path dir) throws Exception {

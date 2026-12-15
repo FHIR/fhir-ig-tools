@@ -1,6 +1,5 @@
 package org.hl7.fhir.jekyll.site;
 
-import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -669,13 +668,13 @@ final class JekyllFilters {
 
   private static ZonedDateTime localTime(Object input) {
     if (input instanceof org.hl7.fhir.jekyll.yaml.RubyDate) { // Date#to_time: local midnight
-      return ((org.hl7.fhir.jekyll.yaml.RubyDate) input).toTime().instant().atZone(ZoneId.systemDefault());
+      return ((org.hl7.fhir.jekyll.yaml.RubyDate) input).toTime().instant().atZone(RubyTime.buildZone());
     }
     RubyTime t = Utils.toDate(input);
     if (t == null) {
       throw new JekyllTags.JekyllError("Invalid Date: '" + Values.inspect(input) + "' is not a valid datetime.");
     }
-    return t.instant().atZone(ZoneId.systemDefault());
+    return t.instant().atZone(RubyTime.buildZone());
   }
 
   private static Object stringifyDate(Object date, String monthType, String type, String style) {
