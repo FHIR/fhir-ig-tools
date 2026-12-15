@@ -1,6 +1,7 @@
 package org.hl7.fhir.jekyll.site;
 
 import java.nio.file.Path;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import org.hl7.fhir.jekyll.liquid.RubyTime;
 import java.util.Locale;
 import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
@@ -202,16 +203,16 @@ public final class Main {
    */
   static void reportIncludeUse(Site site, JekyllRenderer r, String outFile) throws java.io.IOException {
     java.nio.file.Path dir = site.source.resolve("_includes");
-    if (!java.nio.file.Files.isDirectory(dir)) {
+    if (!SiteFiles.isDirectory(dir)) {
       return;
     }
     java.util.Set<String> used = r.inclusionsByName.keySet();
     long[] n = new long[4]; // files, bytes, used files, used bytes
     java.util.List<String> unused = new java.util.ArrayList<>();
-    try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.walk(dir)) {
-      for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) s.filter(java.nio.file.Files::isRegularFile).sorted()::iterator) {
+    try (java.util.stream.Stream<java.nio.file.Path> s = SiteFiles.walk(dir)) {
+      for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) s.filter(SiteFiles::isRegularFile).sorted()::iterator) {
         String rel = dir.relativize(p).toString().replace('\\', '/');
-        long size = java.nio.file.Files.size(p);
+        long size = SiteFiles.size(p);
         n[0]++;
         n[1] += size;
         if (used.contains(rel)) {
@@ -222,7 +223,7 @@ public final class Main {
         }
       }
     }
-    java.nio.file.Files.write(java.nio.file.Path.of(outFile), unused);
+    SiteFiles.write(java.nio.file.Path.of(outFile), unused);
     System.err.printf(Locale.ROOT, "SHIM_INCLUDES files=%d bytes=%d used_files=%d used_bytes=%d unused_files=%d unused_bytes=%d%n",
         n[0], n[1], n[2], n[3], n[0] - n[2], n[1] - n[3]);
   }

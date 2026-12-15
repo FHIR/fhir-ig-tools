@@ -3,7 +3,7 @@ package org.hl7.fhir.jekyll.site;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -29,7 +29,7 @@ public final class DataFiles {
 
   public static Map<String, Object> read(Path dataDir) {
     Map<String, Object> out = new LinkedHashMap<>();
-    if (Files.isDirectory(dataDir)) {
+    if (SiteFiles.isDirectory(dataDir)) {
       readInto(dataDir, out);
     }
     return out;
@@ -41,7 +41,7 @@ public final class DataFiles {
 
   private static void readInto(Path dir, Map<String, Object> data) {
     List<Path> children;
-    try (Stream<Path> s = Files.list(dir)) {
+    try (Stream<Path> s = SiteFiles.list(dir)) {
       children = new ArrayList<>(s.toList());
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -52,13 +52,13 @@ public final class DataFiles {
       for (Path p : children) {
         String n = p.getFileName().toString();
         // Ruby Dir glob "*" skips dotfiles; extension match is case-sensitive in the glob
-        if (!n.startsWith(".") && n.endsWith("." + ext) && Files.isRegularFile(p)) {
+        if (!n.startsWith(".") && n.endsWith("." + ext) && SiteFiles.isRegularFile(p)) {
           entries.add(p);
         }
       }
     }
     for (Path p : children) {
-      if (!p.getFileName().toString().startsWith(".") && Files.isDirectory(p)) {
+      if (!p.getFileName().toString().startsWith(".") && SiteFiles.isDirectory(p)) {
         entries.add(p);
       }
     }
@@ -67,7 +67,7 @@ public final class DataFiles {
     List<java.util.concurrent.Callable<Void>> jobs = new ArrayList<>();
     for (int i = 0; i < entries.size(); i++) {
       final int k = i;
-      if (!Files.isDirectory(entries.get(k))) {
+      if (!SiteFiles.isDirectory(entries.get(k))) {
         jobs.add(() -> {
           values[k] = readFile(entries.get(k));
           return null;
@@ -82,7 +82,7 @@ public final class DataFiles {
     for (int i = 0; i < entries.size(); i++) {
       Path p = entries.get(i);
       String n = p.getFileName().toString();
-      if (Files.isDirectory(p)) {
+      if (SiteFiles.isDirectory(p)) {
         Map<String, Object> sub = new LinkedHashMap<>();
         data.put(sanitizeFilename(n), sub);
         readInto(p, sub);
@@ -97,7 +97,7 @@ public final class DataFiles {
     String n = p.getFileName().toString().toLowerCase(Locale.ROOT);
     String text;
     try {
-      text = Files.readString(p, StandardCharsets.UTF_8);
+      text = SiteFiles.readString(p, StandardCharsets.UTF_8);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

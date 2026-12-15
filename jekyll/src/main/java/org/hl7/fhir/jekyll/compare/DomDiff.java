@@ -2,7 +2,7 @@ package org.hl7.fhir.jekyll.compare;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -120,19 +120,19 @@ public final class DomDiff {
 
   private static Set<String> walk(Path dir) throws IOException {
     Set<String> out = new TreeSet<>();
-    if (!Files.isDirectory(dir)) {
+    if (!SiteFiles.isDirectory(dir)) {
       return out;
     }
-    try (Stream<Path> s = Files.walk(dir)) {
-      s.filter(Files::isRegularFile).forEach(p -> out.add(dir.relativize(p).toString().replace('\\', '/')));
+    try (Stream<Path> s = SiteFiles.walk(dir)) {
+      s.filter(SiteFiles::isRegularFile).forEach(p -> out.add(dir.relativize(p).toString().replace('\\', '/')));
     }
     return out;
   }
 
   /** null if equal, else {where, what}. */
   static String[] compareFiles(Path a, Path b) throws IOException {
-    byte[] ra = Files.readAllBytes(a);
-    byte[] rb = Files.readAllBytes(b);
+    byte[] ra = SiteFiles.readAllBytes(a);
+    byte[] rb = SiteFiles.readAllBytes(b);
     if (Arrays.equals(ra, rb)) {
       return null;
     }

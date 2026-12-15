@@ -21,7 +21,11 @@ download a jar without this interface. The CLI accepts one explicit YAML file. T
 embedded options are `new Shim.Options().safe(true).configFile(file).timeZone(zone)`.
 An explicit file is required to exist. Empty YAML supplies an empty configuration. Safe mode
 sets `site.safe` and skips local configuration discovery. The Java renderer has no Ruby plugin
-loader. This option alone gives no guarantee about active content in a finished site.
+loader. The publisher passes JavaScript through as content. Static assets keep their original bytes.
+JavaScript files with YAML front matter use the same Liquid processing as other pages.
+The renderer never runs the site's scripts. The publisher adapter selects MarkdownSafety.OFF
+to preserve inline scripts. Standalone builds retain their existing strip-warn default.
+Any browser-side content policy belongs to the publication workflow.
 
 Use `--timezone UTC` for reproducible comparisons. The default follows the host, and a build's
 zone is scoped to its own workers. Render parallelism defaults to the smaller of eight and the
@@ -170,8 +174,7 @@ repository (like `gradlew`) or put it on your `PATH`. To move to a newer version
   Jekyll source folder: `java -jar jekyll.jar build --destination ../output`.
 
 From source: `./build.sh -B -pl jekyll -am package` (Maven) builds `jekyll/target/jekyll.jar`. It uses your JDK and
-Maven, or the reference Docker image if there is no working JDK or `mvn`; `./build.sh --fast` is a plain-`javac`
-build that needs only a JDK. See [Building and testing](../README.md#building-and-testing) and [`docs/MONOREPO.md`](../docs/MONOREPO.md).
+Maven, or the reference Docker image if there is no working JDK or `mvn`; `./build.sh --fast` uses javac after a Maven bootstrap for the full, site and YAML builds. See [Building and testing](../README.md#building-and-testing) and [`docs/MONOREPO.md`](../docs/MONOREPO.md).
 
 Knobs (all optional): `SHIM_RENDER_THREADS`, `SHIM_IO_THREADS`, `SHIM_TIMING=1`, `SHIM_MARKDOWN_SAFETY` (`off|warn|strip|strip-warn|error`, default `strip-warn`), `SHIM_MARKDOWN_ALLOW_ELEMENTS`, `SHIM_MARKDOWN_BLOCK_ELEMENTS`.
 
@@ -211,8 +214,8 @@ parallel. See `../docs/TRACKER.md` for the current plan, and `../docs/archive/TR
 (D1–D10) and task IDs of the work up to v0.1.0.
 
 ### Ground rules
-- **No external dependencies.** JDK only (plus the repo's own `common` module), Java 17 language level
-  (`--release 17`); runs on JDK 21.
+- **Java 17 and FHIR utilities.** Site access goes through SiteFiles and Core ManagedFileAccess.
+  The standalone jar includes FHIR utilities and excludes its transitive libraries.
 - **Ports, not look-alikes (D2).** Mirror the Ruby source structure (roughly one Java class per Ruby
   file/class, same method names where sensible) so a reviewer can put the two side by side. Comment
   each class with the Ruby file it ports, e.g. `// port of liquid-4.0.4/lib/liquid/variable.rb`.

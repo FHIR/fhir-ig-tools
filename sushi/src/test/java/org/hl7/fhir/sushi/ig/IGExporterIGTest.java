@@ -3171,6 +3171,19 @@ class IGExporterIGTest {
     }
 
     @Test
+    void menuTextAndLinkRoundTripThroughXml() throws Exception {
+      config.menu.get(0).name = "Café & 'quotes' <label>";
+      config.menu.get(0).url = "search.html?q=\"A\"&b=two&amp;c=three";
+      exporter.addMenuXML(tempOut);
+      String text = fs.readFileSync(path.join(tempOut, "fsh-generated", "includes", "menu.xml"), "utf-8");
+      var parser = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+      var doc = parser.parse(new org.xml.sax.InputSource(new java.io.StringReader("<root>" + text + "</root>")));
+      var link = (org.w3c.dom.Element) doc.getElementsByTagName("a").item(0);
+      assertEquals(config.menu.get(0).name, link.getTextContent());
+      assertEquals("search.html?q=\"A\"&b=two&c=three", link.getAttribute("href"));
+    }
+
+    @Test
     @DisplayName("IGExporter #customized-ig-with-nested-resources should add only non-nested resource references to the ImplementationGuide resource")
     void shouldAddOnlyNonNestedResourceReferencesToTheImplementationGuideResource() {
       exporter.export(tempOut);

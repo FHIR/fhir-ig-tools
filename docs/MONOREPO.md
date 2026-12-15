@@ -62,7 +62,7 @@ compiled with `--release 17` whatever the JDK, so `jekyll.jar` keeps running on 
 ./build.sh -B -pl jekyll -am package   # one module and what it needs (the shim)
 ./build.sh -B -pl sushi -am package    # SUSHI (sushi/scripts/build.sh wraps this; SUSHI_BUILD_DIR moves sushi's target/)
 mvn -B package                      # plain Maven works too
-./build.sh --fast                   # shim only, plain javac, no Maven: common + jekyll -> jekyll/build/{classes,test-classes,jekyll.jar}
+./build.sh --fast                   # shim only, javac after Maven bootstrap: common + jekyll -> jekyll/build/{classes,test-classes,jekyll.jar}
 ./build.sh --fast yaml              # one jekyll package (liquid|kramdown|site|yaml|rouge) + util + common -> jekyll/build-yaml/
 ```
 
@@ -72,7 +72,7 @@ Every module is compiled with `--release 17` (the IG Publisher's level); the enf
 Outputs:
 - Maven: `common/target/classes`, `jekyll/target/classes`, `jekyll/target/test-classes`, the thin module jar
   `jekyll/target/fhir-ig-jekyll-<version>.jar`, and **`jekyll/target/jekyll.jar`**. That last one is self-contained:
-  common's YAML event layer is shaded in (its JS value model is left out, the shim doesn't use it), and
+  FHIR utilities and common's YAML event layer are shaded in (its JS value model is left out, the shim doesn't use it), and
   `Main-Class` is `org.hl7.fhir.jekyll.site.Main`.
 - Maven, sushi: `sushi/target/fhir-ig-sushi-<version>.jar` (module classes only) and **`sushi/target/sushi.jar`**
   (about 78 MB): `common`, org.hl7.fhir.utilities and r4/r4b/r5, xpp3, commons-compress and the libraries core
@@ -115,14 +115,14 @@ doesn't count) and, for Maven builds, when `mvn` is on the PATH. Otherwise it ru
 
 ## Module rules
 
-![Modules: jekyll (Java 17) depends only on common and builds jekyll.jar; sushi (Java 17) depends on common and org.hl7.fhir.core's utilities and builds sushi.jar; common (Java 17) depends on nothing; JUnit and ANTLR are test scope only](img/modules.svg)
+![Modules: jekyll (Java 17) depends on common and FHIR utilities and builds jekyll.jar; sushi (Java 17) depends on common and org.hl7.fhir.core's utilities and builds sushi.jar; common (Java 17) depends on nothing; JUnit and ANTLR are test scope only](img/modules.svg)
 
 The Maven enforcer plugin checks the dependency rules on every build (`bannedDependencies`).
 
 | Module | Java | May depend on | Must not |
 |---|---|---|---|
 | `common` | 17 (`--release 17`) | nothing (JDK only); test-scope libraries such as JUnit are fine | depend on any other module or library, or carry one tool's semantics by default. Put a port's shared lower layer here; behavior only one tool needs is opt-in (like the event layer's yaml110 mode), never the default. |
-| `jekyll` | 17 | `common` only (plus test scope) | depend on `sushi` or any library: `jekyll.jar` must stay a self-contained, dependency-free jar that runs on Java 17 |
+| `jekyll` | 17 | `common` and `org.hl7.fhir.utilities` (plus test scope) | depend on `sushi` or additional direct runtime libraries without review |
 | `sushi` | 21 | `common`, the FHIR core libraries the IG Publisher ships (`ca.uhn.hapi.fhir:org.hl7.fhir.*`; today `org.hl7.fhir.utilities` for the package cache and `r4`/`r4b`/`r5` for predefined FHIR XML), xpp3 (core's XML parsers need it), commons-compress at runtime (core's package cache needs it), test-scope libraries (JUnit, the ANTLR oracle). Enforcer `bannedDependencies` checks the direct dependencies; `build.DependencyRuleTest` checks that main code imports only the JDK, `org.hl7.fhir.{sushi,common,utilities}` (and r4/r4b/r5 model classes in `fhirdefs/FhirXml`), not the libraries core brings along | be depended on by `common` or `jekyll` |
 
 More rules:
@@ -206,9 +206,9 @@ version and re-apply the upstream change by hand.
   tag (`scripts/stamp-wrappers.sh`, `--sushi` for the SUSHI wrappers), not from the POM. The workflow runs both
   wrappers end to end before publishing, and again against the published assets.
 - **jekyll.jar:** one self-contained jar, `Main-Class` `org.hl7.fhir.jekyll.site.Main`, CLI
-  `java -jar jekyll.jar build --destination <dir>`, no dependencies: common's YAML event layer is shaded in (its JS
+  `java -jar jekyll.jar build --destination <dir>`, FHIR utilities and common's YAML event layer are shaded in (its JS
   value model is left out). The in-process route (the publisher calling `Shim.build`) can use it as one jar; a Maven
-  consumer would use `fhir-ig-jekyll` + `fhir-ig-common`, which are not published to a Maven repository yet
+  consumer resolves the Jekyll and common modules and FHIR utilities. The tools modules are not published to a Maven repository yet
   ("Publishing to Maven Central" below).
 - **sushi.jar:** one self-contained jar (about 40 MB), `Main-Class` `org.hl7.fhir.sushi.App`, `Multi-Release: true`,
   SUSHI's command line. It bundles `common`, org.hl7.fhir.core's utilities and their libraries; their Apache

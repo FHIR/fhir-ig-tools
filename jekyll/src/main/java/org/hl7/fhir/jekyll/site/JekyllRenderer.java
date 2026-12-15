@@ -2,7 +2,7 @@ package org.hl7.fhir.jekyll.site;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Files;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -132,7 +132,7 @@ public final class JekyllRenderer implements PageRenderer {
     d.put("name", name);
     d.put("extname", ext);
     try {
-      d.put("modified_time", RubyTime.ofInstant(Files.getLastModifiedTime(f.path).toInstant()));
+      d.put("modified_time", RubyTime.ofInstant(SiteFiles.getLastModifiedTime(f.path).toInstant()));
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

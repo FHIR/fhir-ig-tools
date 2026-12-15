@@ -10,7 +10,7 @@
 #            ./build.sh -B -pl sushi -am package      SUSHI only (sushi/scripts/build.sh wraps this)
 #            ./build.sh -B -o verify                  offline
 #
-#   ./build.sh --fast [module]     the shim only: plain javac, no Maven (quick, and lets parallel workers build
+#   ./build.sh --fast [module]     the shim only: javac after Maven bootstrap (quick, and lets parallel workers build
 #                                  one module without tripping over each other's half-finished code); sushi
 #                                  has no --fast build (it needs Maven for the ANTLR oracle and core):
 #       no module : common + all of jekyll  -> jekyll/build/{classes,test-classes,jekyll.jar}
@@ -37,6 +37,13 @@ have_jdk() { javac -version >/dev/null 2>&1 && jar --version >/dev/null 2>&1; }
 
 if [ "${1:-}" = "--fast" ]; then
   MOD="${2:-}"
+  # Bootstrap Core once for the site and YAML readers.
+  case "$MOD" in
+    ""|site|yaml)
+      if [ ! -f "$ROOT/jekyll/target/jekyll.jar" ] || [ "$ROOT/jekyll/pom.xml" -nt "$ROOT/jekyll/target/jekyll.jar" ] || [ "$ROOT/pom.xml" -nt "$ROOT/jekyll/target/jekyll.jar" ]; then
+        bash "$ROOT/build.sh" -B -q -pl jekyll -am -DskipTests package
+      fi ;;
+  esac
   SCRIPT='
 set -e
 P=org/hl7/fhir/jekyll
@@ -45,14 +52,19 @@ COMMON="common/src/main/java"
 if [ -z "$MOD" ]; then OUT=jekyll/${BUILD_OUT:-build}; MAIN="$COMMON $J/main/java"; TEST="$J/test/java";
 else OUT=jekyll/${BUILD_OUT:-build-$MOD}; MAIN="$COMMON $J/main/java/$P/util $J/main/java/$P/$MOD"; TEST="$J/test/java/$P/test/DiffRunner.java $J/test/java/$P/test/$MOD";
   # site (the Jekyll glue, and the in-process API Shim/IncludeProvider/ShimException beside it) depends on both ports
-  if [ "$MOD" = site ]; then MAIN="$MAIN $J/main/java/$P/*.java $J/main/java/$P/liquid $J/main/java/$P/kramdown $J/main/java/$P/yaml"; fi
+  if [ "$MOD" = site ]; then MAIN="$MAIN $J/main/java/$P/*.java $J/main/java/$P/compare $J/main/java/$P/liquid $J/main/java/$P/kramdown $J/main/java/$P/yaml"; fi
   # yaml (the SafeYAML/Psych port, on common'"'"'s libyaml event layer) yields org.hl7.fhir.jekyll.liquid.RubyTime values
   if [ "$MOD" = yaml ]; then MAIN="$MAIN $J/main/java/$P/liquid"; fi
   # rouge (the Rouge 4.7.0 port) is used by kramdown (fenced code) and site ({% highlight %})
   if [ "$MOD" = kramdown ] || [ "$MOD" = site ]; then MAIN="$MAIN $J/main/java/$P/rouge"; TEST="$TEST $J/test/java/$P/test/rouge"; fi; fi
 rm -rf $OUT && mkdir -p $OUT/classes $OUT/test-classes
+case "$MOD" in
+  ""|site|yaml)
+    (cd "$OUT/classes" && jar xf "$OLDPWD/jekyll/target/jekyll.jar" && rm -rf org/hl7/fhir/jekyll org/hl7/fhir/common META-INF/MANIFEST.MF)
+    if [ -n "$MOD" ]; then MAIN="$MAIN $J/main/java/$P/io"; fi ;;
+esac
 find $MAIN -name "*.java" 2>/dev/null > $OUT/main-sources.txt
-javac -encoding UTF-8 -Xlint:-options --release 17 -d $OUT/classes @$OUT/main-sources.txt
+javac -encoding UTF-8 -Xlint:-options --release 17 -cp $OUT/classes -d $OUT/classes @$OUT/main-sources.txt
 find $TEST -name "*.java" 2>/dev/null > $OUT/test-sources.txt || true
 if [ -s $OUT/test-sources.txt ]; then javac -encoding UTF-8 -Xlint:-options --release 17 -cp $OUT/classes -d $OUT/test-classes @$OUT/test-sources.txt; fi
 if [ -z "$MOD" ]; then jar --create --file $OUT/jekyll.jar --main-class org.hl7.fhir.jekyll.site.Main -C $OUT/classes .; fi

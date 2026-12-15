@@ -3,7 +3,7 @@ package org.hl7.fhir.jekyll.yaml;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import java.nio.file.Path;
 import java.util.Arrays;
 import org.hl7.fhir.common.yaml.Parser;
@@ -58,7 +58,7 @@ public final class Yaml {
   public static Object loadFile(Path path) {
     byte[] bytes;
     try {
-      bytes = Files.readAllBytes(path);
+      bytes = SiteFiles.readAllBytes(path);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

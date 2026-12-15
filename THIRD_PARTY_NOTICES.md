@@ -34,8 +34,7 @@ Ruby sources as optional git submodules for developers.
 | semver | 7.8.5 | ISC | `org.hl7.fhir.sushi.ig`, `org.hl7.fhir.sushi.utils` |
 
 `sushi.jar` also bundles, unchanged, the libraries listed in
-[Libraries bundled in sushi.jar](#libraries-bundled-in-sushijar) below. `jekyll.jar` bundles nothing but this
-repository's own code.
+[Libraries bundled in sushi.jar](#libraries-bundled-in-sushijar) below. `jekyll.jar` also bundles the Apache-2.0 licensed org.hl7.fhir.utilities 7.0.10 for ManagedFileAccess. Its transitive dependencies are excluded.
 
 ---
 

@@ -16,8 +16,9 @@ its real version and a fresh local Maven cache. CI uses the versioned install in
 on a plain Java classpath. Run with an existing scratch root outside the source and a disposable IG copy.
 Pass the version read from fsh.ini or null, the build mode, and a positive timeout. AUTOBUILD and
 PUBLICATION require the upstream check. Supply the publisher-owned YAML and chosen zone for Jekyll.
-The host must carry its file, network and package policies into each child before use in a build service.
-This reference consumer does not transfer in-memory publisher policy.
+The child receives the parent file access policy, allowed paths and home directory.
+This standalone test harness does not transfer custom in-memory network or package policies.
+Use the separate publisher adapter to exercise its offline and cache settings.
 
 Each invocation gets a fresh directory, build.log, and a pending output. Only a successful process
 can return a complete directory. Keep the previous result until the next call succeeds. The host owns

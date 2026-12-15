@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -35,7 +36,18 @@ public final class PublisherTrial {
   public static Path jekyll(Path root, Path pages, Path config, ZoneId zone, Duration timeout)
       throws IOException, InterruptedException, TimeoutException {
     return execute(root, Main.class, List.of("build", "--safe", "--source", pages.toAbsolutePath().toString(),
-        "--config", config.toAbsolutePath().toString(), "--timezone", zone.getId(), "--destination"), timeout);
+        "--config", config.toAbsolutePath().toString(), "--markdown-safety", "off", "--timezone", zone.getId(), "--destination"), timeout);
+  }
+
+  /** Child entry point for the two engines. Reapply the host file policy before tool startup. */
+  public static void main(String[] args) throws Exception {
+    ManagedFileAccess.setAccessPolicy(ManagedFileAccess.FileAccessPolicy.valueOf(args[0]));
+    int next = 2 + Integer.parseInt(args[1]);
+    ManagedFileAccess.setAllowedPaths(Arrays.asList(args).subList(2, next));
+    String[] toolArgs = Arrays.copyOfRange(args, next + 1, args.length);
+    if ("sushi".equals(args[next])) App.main(toolArgs);
+    else if ("jekyll".equals(args[next])) Main.main(toolArgs);
+    else throw new IllegalArgumentException("Unknown engine");
   }
 
   private static Path managed(Path path) throws IOException {
@@ -51,7 +63,17 @@ public final class PublisherTrial {
     Path output = managed(trial.resolve("pending"));
     Path log = managed(trial.resolve("build.log"));
     List<String> command = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElseThrow(),
-        "-cp", System.getProperty("java.class.path"), entry.getName()));
+        "-Duser.home=" + System.getProperty("user.home"), "-cp", System.getProperty("java.class.path")));
+    if (entry == App.class || entry == Main.class) {
+      List<String> paths = ManagedFileAccess.getAllowedPaths();
+      command.add(PublisherTrial.class.getName());
+      command.add(ManagedFileAccess.getAccessPolicy().name());
+      command.add(Integer.toString(paths.size()));
+      command.addAll(paths);
+      command.add(entry == App.class ? "sushi" : "jekyll");
+    } else {
+      command.add(entry.getName()); // test worker
+    }
     command.addAll(arguments);
     command.add(output.toString());
     Process child = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
@@ -73,6 +95,6 @@ public final class PublisherTrial {
 
   static Path promote(Path pending, Path complete) throws IOException {
     // Both names belong to this fresh trial on the same file system. Never reuse a destination.
-    return Files.move(pending, complete);
+    return Files.move(managed(pending), managed(complete));
   }
 }

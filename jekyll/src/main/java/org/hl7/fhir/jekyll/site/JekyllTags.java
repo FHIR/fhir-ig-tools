@@ -1,6 +1,6 @@
 package org.hl7.fhir.jekyll.site;
 
-import java.nio.file.Files;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -147,7 +147,7 @@ final class JekyllTags {
               return new Inclusion(p, r, content.startsWith("\uFEFF") ? content.substring(1) : content);
             }
           }
-          if (Files.isRegularFile(p)) {
+          if (SiteFiles.isRegularFile(p)) {
             return new Inclusion(p, r, null);
           }
         }

@@ -1,6 +1,7 @@
 package org.hl7.fhir.jekyll.site;
 
 import java.nio.file.Path;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -87,7 +88,7 @@ public final class Builder {
     Site site = new Site(source, dest, config, null);
     if (cfg == null && !options.safe()) {
       Path implicit = site.source.resolve("_config.yml");
-      if (implicit.toFile().isFile()) cfg = implicit;
+      if (SiteFiles.isRegularFile(implicit)) cfg = implicit;
     }
     log.accept("Configuration file: " + (cfg == null ? "none" : cfg));
     log.accept("            Source: " + site.source);
