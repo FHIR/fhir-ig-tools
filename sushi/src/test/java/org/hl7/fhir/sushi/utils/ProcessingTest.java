@@ -2245,7 +2245,7 @@ class ProcessingTest {
     void asksGitHubForTheLatestRelease() {
       answers.add(() -> release("v0.2.0", "jekyll.jar", "sushi.jar"));
       assertTrue(Processing.checkLatestPortRelease("0.2.0").ok());
-      assertEquals(List.of("https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest"), urls);
+      assertEquals(List.of("https://api.github.com/repos/FHIR/fhir-ig-tools/releases/latest"), urls);
     }
 
     @Test
@@ -2262,7 +2262,7 @@ class ProcessingTest {
       assertFalse(c.ok());
       assertEquals("Current SUSHI version (SUSHI 3.21.1 (Java port, fhir-ig-tools release 0.2.0)) is not the latest"
           + " version: the latest fhir-ig-tools release is 0.3.0. Upgrade to the latest release"
-          + " (https://github.com/jmandel/fhir-ig-tools/releases/latest: sushi.jar, or the sushi wrapper, which pins its"
+          + " (https://github.com/FHIR/fhir-ig-tools/releases/latest: sushi.jar, or the sushi wrapper, which pins its"
           + " version) or run SUSHI again without the --require-latest-port flag.", c.message());
     }
 
@@ -2298,7 +2298,7 @@ class ProcessingTest {
       assertFalse(c.ok());
       assertNull(c.latest());
       assertContainsText("could not be checked: the latest fhir-ig-tools release is undetermined"
-          + " (https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest: Request failed with status code 403).",
+          + " (https://api.github.com/repos/FHIR/fhir-ig-tools/releases/latest: Request failed with status code 403).",
           c.message());
       answers.add(() -> JsAssert.json("{\"message\":\"Not Found\"}"));
       assertContainsText("the answer has no tag_name", Processing.checkLatestPortRelease("0.2.0").message());

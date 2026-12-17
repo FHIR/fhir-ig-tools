@@ -1106,6 +1106,82 @@ public final class Processing {
     return new SushiVersions(getLatestSushiVersion(), current);
   }
 
+  // ------------------------------------------------------------------------- --require-latest (grace window)
+
+  /** Days after an upstream release during which --require-latest still accepts the version this port implements. */
+  public static final int DEFAULT_REQUIRE_LATEST_GRACE_DAYS = 30;
+
+  /** A whole number of days, 0 or more; null when the text is anything else. */
+  public static Integer parseGraceDays(String text) {
+    if (text == null || !text.trim().matches("[0-9]{1,6}")) return null;
+    return Integer.parseInt(text.trim());
+  }
+
+  /**
+   * The grace window when {@code --require-latest-grace} is not given: env {@code SUSHI_REQUIRE_LATEST_GRACE_DAYS},
+   * else {@link #DEFAULT_REQUIRE_LATEST_GRACE_DAYS}. An invalid value warns and gives the default.
+   */
+  public static int requireLatestGraceDays() {
+    return requireLatestGraceDays(System.getenv("SUSHI_REQUIRE_LATEST_GRACE_DAYS"));
+  }
+
+  static int requireLatestGraceDays(String env) {
+    if (env == null || env.isBlank()) return DEFAULT_REQUIRE_LATEST_GRACE_DAYS;
+    Integer days = parseGraceDays(env);
+    if (days != null) return days;
+    FshLogger.logger.warn("Ignoring SUSHI_REQUIRE_LATEST_GRACE_DAYS=" + env + " (expected a whole number of days). Using "
+        + DEFAULT_REQUIRE_LATEST_GRACE_DAYS + ".");
+    return DEFAULT_REQUIRE_LATEST_GRACE_DAYS;
+  }
+
+  /** When the registry says the given fsh-sushi version was published; null when it cannot be determined. */
+  public static java.time.Instant sushiPublishTime(String version) {
+    try {
+      Object data = versionSources.registryGet("https://registry.npmjs.org/fsh-sushi");
+      if (data instanceof Map<?, ?> m && m.get("time") instanceof Map<?, ?> times
+          && times.get(version) instanceof String published) {
+        return java.time.Instant.parse(published);
+      }
+    } catch (Exception e) {
+      FshLogger.logger.debug(stack(e));
+    }
+    return null;
+  }
+
+  /** The outcome of {@link #checkRequireLatest}: not ok = log the message as an error and exit 1; ok with a message = warn. */
+  public record LatestCheck(boolean ok, String message) {}
+
+  /**
+   * {@code --require-latest} in the Java port (core-divergences.md T3). TS fails on any difference from npm's latest
+   * fsh-sushi. The port implements one upstream version and cannot follow a new one the day it appears, so a
+   * difference fails only once the upstream release is older than the grace window ({@code graceDays}; 0 = fail at
+   * once, as TS). A registry that cannot be reached warns and passes: an outage must not stop a build.
+   */
+  public static LatestCheck checkRequireLatest(SushiVersions versions, int graceDays, java.time.Instant now) {
+    String current = versions.current();
+    String latest = versions.latest();
+    if (latest == null) {
+      return new LatestCheck(true, "The latest SUSHI version could not be determined, so --require-latest was not"
+          + " enforced. Current SUSHI version: " + current + ".");
+    }
+    if (latest.equals(current)) return new LatestCheck(true, null);
+    String differs = "Current SUSHI version (" + current + ") is not the latest version (" + latest + ").";
+    if (graceDays <= 0) return new LatestCheck(false, differs);
+    java.time.Instant published = sushiPublishTime(latest);
+    if (published == null) {
+      return new LatestCheck(false, differs + " The release date of " + latest
+          + " could not be determined, so the " + graceDays + "-day grace window does not apply.");
+    }
+    java.time.Instant deadline = published.plus(java.time.Duration.ofDays(graceDays));
+    String day = published.toString().substring(0, 10);
+    if (now.isAfter(deadline)) {
+      return new LatestCheck(false, differs + " SUSHI " + latest + " was released on " + day
+          + ", more than " + graceDays + " days ago.");
+    }
+    return new LatestCheck(true, differs + " SUSHI " + latest + " was released on " + day + ". --require-latest"
+        + " accepts " + current + " until " + deadline.toString().substring(0, 10) + " (" + graceDays + "-day grace window).");
+  }
+
   // ------------------------------------------------------------------------- --require-latest-port (port releases)
 
   /** The fhir-ig-tools release this sushi.jar belongs to (release.properties, set by the build); never null. */
@@ -1125,7 +1201,7 @@ public final class Processing {
 
   /** Where --require-latest-port asks for the latest release (GitHub's API; -Dsushi.releasesUrl overrides it). */
   public static String portReleasesUrl() {
-    return System.getProperty("sushi.releasesUrl", "https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest");
+    return System.getProperty("sushi.releasesUrl", "https://api.github.com/repos/FHIR/fhir-ig-tools/releases/latest");
   }
 
   /** Fetches the latest-release JSON (a GitHub release object). Tests substitute it. */
@@ -1173,7 +1249,7 @@ public final class Processing {
       failure = nodeMessage(e);
       FshLogger.logger.debug(stack(e));
     }
-    String fix = " Upgrade to the latest release (https://github.com/jmandel/fhir-ig-tools/releases/latest: sushi.jar,"
+    String fix = " Upgrade to the latest release (https://github.com/FHIR/fhir-ig-tools/releases/latest: sushi.jar,"
         + " or the sushi wrapper, which pins its version) or run SUSHI again without the --require-latest-port flag.";
     if (latest == null) {
       return new PortReleaseCheck(false, current, null, "Current SUSHI version (" + what + ") could not be checked:"

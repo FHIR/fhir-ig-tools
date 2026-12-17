@@ -191,6 +191,8 @@ public final class App {
         -r, --require-latest     exit with error if this is not the latest version of
                                  SUSHI (default: false)
             --sushi-version <v>  require this exact upstream SUSHI version
+            --require-latest-grace <days>  days after an upstream release during which
+                                 --require-latest still accepts this version (default: 30)
             --require-latest-port  check the Java tools release on GitHub
         -s, --snapshot           generate snapshot in Structure Definition output
                                  (default: false)
@@ -246,6 +248,7 @@ public final class App {
       new Opt("-l", "--log-level", "<level>", "logLevel"), new Opt("-o", "--out", "<out>", "out"),
       new Opt("-p", "--preprocessed", null, "preprocessed"), new Opt("-r", "--require-latest", null, "requireLatest"),
       new Opt("", "--sushi-version", "<v>", "sushiVersion"),
+      new Opt("", "--require-latest-grace", "<days>", "requireLatestGrace"),
       new Opt("", "--require-latest-port", null, "requireLatestPort"),
       new Opt("-s", "--snapshot", null, "snapshot"), new Opt("-c", "--config", "<config>", "config"),
       new Opt("-i", "--init", null, "init"));
@@ -263,6 +266,7 @@ public final class App {
     boolean requireLatest;
     boolean requireLatestPort;
     String sushiVersion;
+    Integer requireLatestGrace; // days; null = SUSHI_REQUIRE_LATEST_GRACE_DAYS or the default
     boolean snapshot;
     boolean isDefault;
     boolean autoInitialize;
@@ -415,6 +419,14 @@ public final class App {
       case "out" -> o.out = value;
       case "preprocessed" -> o.preprocessed = true;
       case "sushiVersion" -> o.sushiVersion = value;
+      case "requireLatestGrace" -> {
+        Integer days = Processing.parseGraceDays(value);
+        if (days == null) {
+          commanderError("option '" + opt.flags() + "' argument '" + value
+              + "' is invalid. Expected a whole number of days, 0 or more.", help);
+        }
+        o.requireLatestGrace = days;
+      }
       case "requireLatestPort" -> o.requireLatestPort = true;
       case "requireLatest" -> o.requireLatest = true;
       case "snapshot" -> o.snapshot = true;
@@ -498,10 +510,14 @@ public final class App {
     }
     if (program.requireLatest) {
       sushiVersions = Processing.checkSushiVersion(true);
-      if (!sushiVersions.current().equals(sushiVersions.latest())) {
-        logger.error("Current SUSHI version (" + sushiVersions.current() + ") is not the latest version ("
-            + (sushiVersions.latest() == null ? "undetermined" : sushiVersions.latest()) + ").");
+      int graceDays = program.requireLatestGrace != null ? program.requireLatestGrace : Processing.requireLatestGraceDays();
+      Processing.LatestCheck latest = Processing.checkRequireLatest(sushiVersions, graceDays, java.time.Instant.now());
+      if (!latest.ok()) {
+        logger.error(latest.message());
         throw new Exit(1);
+      }
+      if (latest.message() != null) {
+        logger.warn(latest.message());
       }
     }
     if (program.requireLatestPort) {

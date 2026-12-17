@@ -9,6 +9,8 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.hl7.fhir.sushi.utils.FshLogger;
 import org.hl7.fhir.sushi.utils.Processing;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +44,7 @@ class AppRequireLatestTest {
     return buf.toString(StandardCharsets.UTF_8);
   }
 
+  @SuppressWarnings("unchecked")
   @Test void publisherPinsAndFreshnessUseUpstreamBeforeWriting() throws Exception {
     Path previous = Files.createDirectories(dir.resolve("fsh-generated")).resolve("previous.json");
     Files.writeString(previous, "previous");
@@ -49,22 +52,49 @@ class AppRequireLatestTest {
     Processing.VersionSources saved = Processing.versionSources;
     try {
       Processing.releaseSource = url -> { throw new AssertionError("Unexpected tools release check"); };
-      for (String latest : new String[] {"99.0.0", null, Processing.SUSHI_VERSION}) {
+      // {latest upstream version, days since it was released (null: the registry is unreachable), extra flags, exit}
+      Object[][] cases = {
+          {Processing.SUSHI_VERSION, null, List.of(), 0},
+          {null, null, List.of(), 0}, // undetermined: warn and go on
+          {"99.0.0", 5, List.of(), 0}, // inside the default 30-day window
+          {"99.0.0", 45, List.of(), 1}, // past it
+          {"99.0.0", null, List.of(), 1}, // newer, release date unknown
+          {"99.0.0", 45, List.of("--require-latest-grace", "60"), 0},
+          {"99.0.0", 5, List.of("--require-latest-grace=0"), 1}, // 0 = strict, as upstream SUSHI
+      };
+      for (Object[] c : cases) {
+        String latest = (String) c[0];
+        Integer age = (Integer) c[1];
         Processing.versionSources = new Processing.VersionSources() {
-          public String npmView() { return latest; }
-          public Object registryGet(String url) throws Exception { throw new java.io.IOException("offline"); }
+          public String npmView() {
+            if (latest == null) throw new IllegalStateException("offline");
+            return latest;
+          }
+          public Object registryGet(String url) throws Exception {
+            if (age == null) throw new java.io.IOException("offline");
+            return org.hl7.fhir.common.js.Json.parse("{\"dist-tags\":{\"latest\":\"" + latest + "\"},\"time\":{\""
+                + latest + "\":\"" + java.time.Instant.now().minus(java.time.Duration.ofDays(age)) + "\"}}");
+          }
         };
         buf.reset();
-        int result = App.runInProcess(new String[] {"build", dir.toString(), "-o", dir.toString(),
-            "--sushi-version", Processing.SUSHI_VERSION, "--require-latest"}, App.out);
-        if (Processing.SUSHI_VERSION.equals(latest)) {
-          assertEquals(0, result, output());
-        } else {
-          assertEquals(1, result);
-          assertTrue(output().contains(latest == null ? "undetermined" : latest), output());
-          assertEquals("previous", Files.readString(previous));
+        Files.writeString(previous, "previous");
+        List<String> args = new ArrayList<>(List.of("build", dir.toString(), "-o", dir.toString(),
+            "--sushi-version", Processing.SUSHI_VERSION, "--require-latest"));
+        args.addAll((List<String>) c[2]);
+        int result = App.runInProcess(args.toArray(new String[0]), App.out);
+        String what = java.util.Arrays.toString(c) + "\n" + output();
+        assertEquals(c[3], result, what);
+        if (latest == null) {
+          assertTrue(output().contains("could not be determined, so --require-latest was not enforced"), what);
+        } else if (!latest.equals(Processing.SUSHI_VERSION)) {
+          assertTrue(output().contains("is not the latest version (99.0.0)"), what);
+          assertEquals(result == 0, output().contains("grace window)."), what);
         }
+        if (result == 1) assertEquals("previous", Files.readString(previous), what);
       }
+      buf.reset();
+      assertEquals(1, App.runInProcess(new String[] {"build", dir.toString(), "--require-latest-grace", "soon"}, App.out));
+      assertEquals("previous", Files.readString(previous));
       Files.writeString(previous, "previous");
       buf.reset();
       assertEquals(1, App.runInProcess(new String[] {"build", dir.toString(), "--sushi-version=1.2.3"}, App.out));
