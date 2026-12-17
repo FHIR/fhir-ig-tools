@@ -1,4 +1,7 @@
-"""Exercise the upstream and Java SUSHI compilers on the same Windows/Linux fixture.
+"""Manual tool, not run by CI: exercise the upstream and Java SUSHI compilers on the same Windows/Linux fixture.
+
+It needs a local fsh-sushi install and the package registry, and it names the upstream version (3.21.1)
+this port tracks: update that when the port moves to a new upstream release.
 
 Pass the path to fsh-sushi 3.21.1 dist/app.js and an empty work directory.
 Both compilers need registry access on first use. The trial keeps all logs and files.

@@ -1,12 +1,16 @@
 name: CI
 
 # build: JDK 21 builds every module (all with --release 17, the IG Publisher's level) and runs all JUnit tests,
-#        SUSHI's (~3.7k) included, then the shim's suites against the jekyll/target/jekyll.jar it built.
+#        SUSHI's (~3.7k) included, then the dependency guard, the publisher comparison checks, the shim's suites
+#        against the jekyll/target/jekyll.jar it built, and the publisher-consumer project against a release build.
+# windows-sushi: SUSHI's JUnit tests on Windows (paths, separators, line endings).
 # shim:  runs that same jekyll.jar (the release artifact) on JDK 17 and 21 on Linux, macOS and Windows: the
-#        differential suites, the in-process API check, the wrapper end to end and the wrapper bootstrap.
+#        differential suites, the in-process API check, the file policy check (jekyll.jar alone on the class
+#        path), the wrapper end to end and the wrapper bootstrap.
 # jdk17: builds every module and runs all JUnit tests on JDK 17 (the publisher's runtime floor).
 # sushi: runs that same sushi.jar through the sushi wrapper on Linux, macOS and Windows (JDK 17 and 21): download,
 #        checksum, cache, the Java 17 check, and a small FSH project through the wrapper vs `java -jar sushi.jar`.
+# Every job has a timeout, so a stuck runner or test fails the run instead of holding it for six hours.
 on:
   push:
     branches: [main]
@@ -17,6 +21,7 @@ jobs:
   build:
     name: all modules / JDK 21
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -77,7 +82,9 @@ jobs:
           ls common/target/fhir-ig-common-*-SNAPSHOT.jar
 
   windows-sushi:
+    name: sushi tests / windows-latest / JDK 17
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -96,6 +103,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         java: ['17', '21']
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -120,6 +128,8 @@ jobs:
         run: SHIM_NO_BUILD=1 scripts/test-suites.sh
       - name: In-process API and IncludeProvider checks
         run: java -cp "jekyll/target/jekyll.jar${{ runner.os == 'Windows' && ';' || ':' }}jekyll/target/test-classes" org.hl7.fhir.jekyll.test.site.ShimApiCheck
+      - name: File policy check (ManagedFileAccess from jekyll.jar alone; no other FHIR Core classes on the class path)
+        run: java -cp "jekyll/target/jekyll.jar${{ runner.os == 'Windows' && ';' || ':' }}jekyll/target/test-classes" org.hl7.fhir.jekyll.test.site.ManagedPolicyCheck
       - name: Kramdown active-content safety checks
         run: java -cp "jekyll/target/jekyll.jar${{ runner.os == 'Windows' && ';' || ':' }}jekyll/target/test-classes" org.hl7.fhir.jekyll.test.site.KramdownSafetyCheck
       - name: Normalized-DOM comparison checks (DomDiff, the Java form of scripts/domdiff.py)
@@ -132,6 +142,7 @@ jobs:
   jdk17:
     name: all modules / JDK 17
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -156,6 +167,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         java: ['17', '21']
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash

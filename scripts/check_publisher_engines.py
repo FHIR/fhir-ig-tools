@@ -1,4 +1,7 @@
-"""Run a packaged publisher built with -Pjava-ig-tools against a disposable local IG.
+"""Manual tool, not run by CI: run a packaged publisher built with -Pjava-ig-tools against a disposable local IG.
+
+It needs a publisher jar built outside this repository, and it writes the upstream SUSHI version (3.21.1)
+into the trial fsh.ini: update that when the port moves to a new upstream release.
 
 Pass the publisher jar and a scratch root. The root may be reused for the FHIR package cache.
 Each run creates a new IG directory. Package downloads require network access on a cold cache.
