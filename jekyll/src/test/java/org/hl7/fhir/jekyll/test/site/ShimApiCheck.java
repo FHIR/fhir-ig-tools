@@ -93,6 +93,9 @@ public final class ShimApiCheck {
     publisherConfig(root.resolve("publisher config"));
     concurrentZones(root.resolve("zones"));
     interruptedCallerWaitsForWorker(root.resolve("interrupt"));
+    implicitConfig(root.resolve("implicit config"));
+    cancelledSerialBuildStopsAtTheNextPage(root.resolve("serial cancel"));
+    interruptAfterCommitReturnsTheResult(root.resolve("late interrupt"));
     System.out.println("ShimApiCheck: " + checks + " checks passed");
   }
 
@@ -236,6 +239,90 @@ public final class ShimApiCheck {
     }
     caller.join(10000);
     check(!caller.isAlive() && observed.get() && !Files.exists(dest), "cancelled without committing");
+  }
+
+  /** An ordinary build finds _config.yml in the source. A safe build skips it and says so. */
+  private static void implicitConfig(Path root) throws Exception {
+    Path src = root.resolve("src");
+    Path dest = root.resolve("out");
+    write(src.resolve("_config.yml"), "title: found\n");
+    write(src.resolve("t.html"), "---\n---\n[{{ site.title }}|{{ site.safe }}]");
+    List<String> log = new ArrayList<>();
+    Shim.build(src, dest, new Shim.Options().log(log::add));
+    check(read(dest.resolve("t.html")).equals("[found|]") || read(dest.resolve("t.html")).equals("[found|false]"),
+        "implicit _config.yml is read: " + read(dest.resolve("t.html")));
+    check(log.stream().anyMatch(l -> l.startsWith("Configuration file: ") && l.endsWith("_config.yml")), "implicit config logged: " + log);
+    check(log.stream().noneMatch(l -> l.contains("safe mode ignores")), "no safe-mode note in an ordinary build");
+    log.clear();
+    Shim.build(src, dest, new Shim.Options().safe(true).log(log::add));
+    check(read(dest.resolve("t.html")).equals("[|true]"), "safe build skips implicit _config.yml: " + read(dest.resolve("t.html")));
+    check(log.contains("Configuration file: none"), "safe build logs no config: " + log);
+    check(log.stream().anyMatch(l -> l.contains("safe mode ignores") && l.contains("_config.yml")), "safe build names the skipped file: " + log);
+    log.clear();
+    Shim.build(src, dest, new Shim.Options().safe(true).configFile(src.resolve("_config.yml")).log(log::add));
+    check(read(dest.resolve("t.html")).equals("[found|true]"), "explicit config in a safe build");
+    check(log.stream().noneMatch(l -> l.contains("safe mode ignores")), "no note when the file is passed explicitly");
+  }
+
+  /**
+   * One render thread, and a callback that swallows the worker interrupt: the build still stops before the next
+   * page, and nothing is committed.
+   */
+  private static void cancelledSerialBuildStopsAtTheNextPage(Path root) throws Exception {
+    Path src = root.resolve("src");
+    Path dest = root.resolve("out");
+    for (int i = 0; i < 50; i++) {
+      write(src.resolve("p" + i + ".html"), "---\n---\n{% include f" + i + ".xhtml %}");
+      write(src.resolve("s" + i + ".txt"), "static");
+    }
+    AtomicInteger asked = new AtomicInteger();
+    Thread caller = Thread.currentThread();
+    try {
+      Shim.build(src, dest, new Shim.Options().renderThreads(1).log(l -> { }).includeProvider(name -> {
+        if (asked.incrementAndGet() == 1) {
+          caller.interrupt();
+          try {
+            Thread.sleep(10000); // ends when the caller passes the interrupt on
+            throw new AssertionError("worker was not interrupted");
+          } catch (InterruptedException consumed) {
+            // Deliberately consumed. Only the cancelled flag is left to stop the build.
+          }
+        }
+        return "x";
+      }));
+      check(false, "cancelled build must fail");
+    } catch (ShimException expected) {
+      check(Thread.interrupted(), "caller still interrupted"); // also clears the flag for the checks that follow
+      check(!expected.isRenderFailure(), "cancellation is not a render failure");
+    }
+    check(asked.get() == 1, "no page rendered after cancellation: " + asked.get());
+    check(!Files.exists(dest), "cancelled serial build commits nothing");
+  }
+
+  /** An interrupt that arrives after the commit does not turn a complete build into a failure. */
+  private static void interruptAfterCommitReturnsTheResult(Path root) throws Exception {
+    Path src = root.resolve("src");
+    Path dest = root.resolve("out");
+    write(src.resolve("page.html"), "---\n---\nok");
+    Thread caller = Thread.currentThread();
+    Shim.Result r;
+    try {
+      r = Shim.build(src, dest, new Shim.Options().log(line -> {
+        if (!line.contains("done in")) return; // logged after the commit
+        caller.interrupt();
+        try {
+          Thread.sleep(10000);
+        } catch (InterruptedException consumed) {
+          // the caller has seen its interrupt and passed it on
+        }
+      }));
+    } catch (ShimException e) {
+      Thread.interrupted();
+      check(false, "committed build reported as interrupted");
+      return;
+    }
+    check(Thread.interrupted(), "interrupt flag kept for the caller");
+    check(r != null && read(dest.resolve("page.html")).equals("ok"), "committed build returns its result");
   }
 
   private static Map<String, String> snapshot(Path dir) throws Exception {

@@ -51,7 +51,12 @@ public final class Shim {
       return configFile;
     }
 
-    /** Java has no Ruby plugin loader. Safe builds also disable implicit site configuration. */
+    /**
+     * Marks the build safe ({@code site.safe}). Java has no Ruby plugin loader, so there is nothing
+     * else for it to switch off. Unlike Ruby Jekyll's {@code --safe}, a safe build here does not read
+     * {@code _config.yml} from the source directory: only a file given to {@link #configFile(Path)}
+     * is used. A source {@code _config.yml} that is skipped this way is named in the build log.
+     */
     public Options safe(boolean enabled) {
       safe = enabled;
       return this;

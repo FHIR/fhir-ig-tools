@@ -3,7 +3,6 @@ package org.hl7.fhir.jekyll.io;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.file.CopyOption;
 import java.nio.file.FileVisitResult;
@@ -15,6 +14,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.hl7.fhir.utilities.filesystem.ManagedFileAccess;
@@ -22,23 +22,29 @@ import org.hl7.fhir.utilities.filesystem.ManagedFileAccess;
 /** The only filesystem adapter for Jekyll. Check both endpoints and each directory entry
  * against the current Core policy. Never cache a previous build's authorization. */
 public final class SiteFiles {
+  private static final System.Logger LOG = System.getLogger(SiteFiles.class.getName());
+
   private SiteFiles() {}
 
   private static Path checked(Path path) throws IOException {
     return ManagedFileAccess.file(path.toAbsolutePath().toString()).toPath();
   }
 
-  private static Path metadata(Path path) {
+  /** Policy-checked path for a yes/no probe, or null when the policy refuses it. A refused path
+   * answers false, like a missing one: probing above an allowed root (the destination's parents)
+   * is normal. The refusal is logged at DEBUG so a wrong allow-list can still be diagnosed. */
+  private static Path probe(Path path) {
     try {
       return checked(path);
     } catch (IOException e) {
-      throw new UncheckedIOException(e);
+      LOG.log(System.Logger.Level.DEBUG, "file access refused for {0}: {1}", path, e.getMessage());
+      return null;
     }
   }
 
-  public static boolean exists(Path p) { return Files.exists(metadata(p)); }
-  public static boolean isDirectory(Path p) { return Files.isDirectory(metadata(p)); }
-  public static boolean isRegularFile(Path p) { return Files.isRegularFile(metadata(p)); }
+  public static boolean exists(Path p) { Path c = probe(p); return c != null && Files.exists(c); }
+  public static boolean isDirectory(Path p) { Path c = probe(p); return c != null && Files.isDirectory(c); }
+  public static boolean isRegularFile(Path p) { Path c = probe(p); return c != null && Files.isRegularFile(c); }
   public static long size(Path p) throws IOException { return Files.size(checked(p)); }
   public static FileTime getLastModifiedTime(Path p) throws IOException {
     return Files.getLastModifiedTime(checked(p));
@@ -78,6 +84,8 @@ public final class SiteFiles {
     Files.createDirectories(checked(p));
   }
 
+  /** Staging directories sit under the destination and become public output, so they take the
+   * default permissions; this is not {@code Files.createTempDirectory}'s owner-only directory. */
   public static Path createTempDirectory(Path parent, String prefix) throws IOException {
     return Files.createDirectory(checked(parent.resolve(prefix + UUID.randomUUID())));
   }
@@ -98,16 +106,35 @@ public final class SiteFiles {
     return paths.stream();
   }
 
-  /** The cleaner can skip the staging directory. Directory links are leaves during tree walks. */
+  /** {@link Files#walkFileTree(Path, FileVisitor)} without following links: a directory link is
+   * a leaf, passed to {@code visitFile}. Every entry is checked against the policy; a refused or
+   * unreadable entry goes to {@code visitFileFailed}. */
   public static void walkFileTree(Path root, FileVisitor<Path> visitor) throws IOException {
-    BasicFileAttributes attributes = Files.readAttributes(checked(root), BasicFileAttributes.class,
-        LinkOption.NOFOLLOW_LINKS);
-    if (!attributes.isDirectory()) {
-      visitor.visitFile(root, attributes);
-    } else if (visitor.preVisitDirectory(root, attributes) == FileVisitResult.CONTINUE) {
-      for (Path child : list(root).toList()) walkFileTree(child, visitor);
-      visitor.postVisitDirectory(root, null);
+    visit(root, visitor);
+  }
+
+  private static FileVisitResult visit(Path path, FileVisitor<Path> visitor) throws IOException {
+    BasicFileAttributes attributes;
+    File[] children = null;
+    try {
+      Path real = checked(path);
+      attributes = Files.readAttributes(real, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+      if (attributes.isDirectory()) {
+        children = ManagedFileAccess.listFiles(real.toFile());
+        if (children == null) throw new IOException("Cannot list " + path);
+      }
+    } catch (IOException e) {
+      return Objects.requireNonNull(visitor.visitFileFailed(path, e));
     }
+    if (children == null) return Objects.requireNonNull(visitor.visitFile(path, attributes));
+    FileVisitResult entered = Objects.requireNonNull(visitor.preVisitDirectory(path, attributes));
+    if (entered != FileVisitResult.CONTINUE) return entered;
+    for (File child : children) {
+      FileVisitResult result = visit(path.resolve(child.getName()), visitor);
+      if (result == FileVisitResult.TERMINATE) return result;
+      if (result == FileVisitResult.SKIP_SIBLINGS) break;
+    }
+    return Objects.requireNonNull(visitor.postVisitDirectory(path, null));
   }
 
   public static Stream<Path> walk(Path root) throws IOException {

@@ -11,15 +11,45 @@ import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
  * with the working directory set to temp/pages). Prints Jekyll's console lines; the publisher
  * keys on "Source:", "Liquid Exception:" and "done in" (PublisherGenerator#passJekyllFilter).
  *
- * usage: build [--safe] [--config FILE] [--timezone ZONE] [--source DIR] (--destination|-d) DIR
+ * usage: build [options]; see {@link #USAGE} (-s/--source, -d/--destination, --config, --safe,
+ * --timezone, --markdown-safety, --markdown-allow-elements, --markdown-block-elements, -h/--help)
  */
 public final class Main {
   private Main() {}
 
   static int renderThreads() {
-    String v = System.getenv("SHIM_RENDER_THREADS");
-    return v != null ? Integer.parseInt(v) : Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
+    return threadsFromEnv("SHIM_RENDER_THREADS", Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors())));
   }
+
+  /** A thread count from the environment. A value that is not a positive integer warns and gives the default. */
+  static int threadsFromEnv(String name, int fallback) {
+    return parseThreads(name, System.getenv(name), fallback);
+  }
+
+  static int parseThreads(String name, String value, int fallback) {
+    if (value == null || value.isBlank()) return fallback;
+    try {
+      int n = Integer.parseInt(value.trim());
+      if (n > 0) return n;
+    } catch (NumberFormatException e) {
+      // warned below
+    }
+    System.err.println("warning: ignoring " + name + "=" + value + " (not a positive integer); using " + fallback);
+    return fallback;
+  }
+
+  static final String USAGE = String.join(System.lineSeparator(),
+      "usage: build [options]",
+      "  -s, --source DIR         site source (default: current directory)",
+      "  -d, --destination DIR    output directory (default: SOURCE/_site)",
+      "      --config FILE        site configuration file (default: SOURCE/_config.yml)",
+      "      --safe               mark the build safe. Unlike Ruby Jekyll, this also ignores",
+      "                           SOURCE/_config.yml unless it is passed with --config.",
+      "      --timezone ZONE      time zone for dates, e.g. UTC or America/Chicago",
+      "      --markdown-safety MODE, --markdown-allow-elements LIST, --markdown-block-elements LIST",
+      "                           active-content policy for Markdown output",
+      "  -h, --help               show this text",
+      "environment: SHIM_RENDER_THREADS, SHIM_IO_THREADS (positive integers)");
 
   /** Renders pages in parallel (each thread has its own include-template cache); errors surface in page order. */
   static void renderAll(Site site, PageRenderer renderer) throws Exception {
@@ -29,6 +59,7 @@ public final class Main {
   static void renderAll(Site site, PageRenderer renderer, int threads) throws Exception {
     if (threads <= 1 || !(renderer instanceof JekyllRenderer)) {
       for (Site.Page p : site.pages) {
+        site.checkCancelled();
         renderOne(site, renderer, p);
       }
       return;
@@ -43,6 +74,7 @@ public final class Main {
       java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
       for (Site.Page p : site.pages) {
         fs.add(ex.submit(() -> {
+          site.checkCancelled();
           renderOne(site, renderer, p);
           return null;
         }));
@@ -150,8 +182,20 @@ public final class Main {
             return;
           }
           if (a.equals("--config")) options.configFile(Path.of(args[i]));
-          else options.timeZone(java.time.ZoneId.of(args[i]));
+          else {
+            try {
+              options.timeZone(java.time.ZoneId.of(args[i]));
+            } catch (java.time.DateTimeException e) {
+              System.err.println("invalid value for --timezone: " + args[i] + " (expected a zone such as UTC or America/Chicago)");
+              System.err.println(USAGE);
+              System.exit(2);
+              return;
+            }
+          }
           break;
+        case "--help": case "-h":
+          System.out.println(USAGE);
+          return;
         case "--destination": case "-d": dest = Path.of(args[++i]); break;
         case "--source": case "-s": source = Path.of(args[++i]); break;
         case "--markdown-safety": safetyMode = args[++i]; break;

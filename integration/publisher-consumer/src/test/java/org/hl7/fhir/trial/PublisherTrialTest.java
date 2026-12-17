@@ -66,7 +66,8 @@ class PublisherTrialTest {
 
   public static class SlowStage {
     public static void main(String[] args) throws Exception {
-      Thread.sleep(60000);
+      // Blocks until the parent kills this process or goes away (stdin is its pipe). No timer to outlive.
+      while (System.in.read() >= 0) { }
     }
   }
 

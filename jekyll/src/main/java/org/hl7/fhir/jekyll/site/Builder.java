@@ -62,7 +62,9 @@ public final class Builder {
     }), "jekyll-shim", 512L << 20);
     t.start();
     InterruptedException interruption = joinWorker(t, cancelled);
-    if (interruption != null) throw new ShimException("interrupted", interruption, false);
+    // The commit decides the outcome. An interrupt that lands after it leaves a complete
+    // destination: return the result, with the caller's interrupt flag still set by joinWorker.
+    if (interruption != null && out[0] == null) throw new ShimException("interrupted", interruption, false);
     if (failure[0] instanceof ShimException) {
       throw (ShimException) failure[0];
     }
@@ -86,11 +88,18 @@ public final class Builder {
       config.put("safe", true);
     }
     Site site = new Site(source, dest, config, null);
-    if (cfg == null && !options.safe()) {
-      Path implicit = site.source.resolve("_config.yml");
-      if (SiteFiles.isRegularFile(implicit)) cfg = implicit;
+    site.cancelled = cancelled::get;
+    Path implicit = site.source.resolve("_config.yml");
+    boolean ignoredImplicit = false;
+    if (cfg == null && SiteFiles.isRegularFile(implicit)) {
+      if (options.safe()) ignoredImplicit = true;
+      else cfg = implicit;
     }
     log.accept("Configuration file: " + (cfg == null ? "none" : cfg));
+    if (ignoredImplicit) {
+      // Unlike Ruby Jekyll's --safe, safe mode here does not trust configuration found in the source.
+      log.accept("                    safe mode ignores " + implicit + "; pass it with --config to use it");
+    }
     log.accept("            Source: " + site.source);
     log.accept("       Destination: " + site.dest);
     log.accept(" Incremental build: disabled. Enable with --incremental");

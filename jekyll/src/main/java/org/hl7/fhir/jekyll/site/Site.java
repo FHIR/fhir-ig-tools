@@ -187,6 +187,14 @@ public final class Site {
     throw new IllegalArgumentException("Configuration file: (INVALID) " + file);
   }
 
+  /** Set by the builder. Read before each page and each static copy, so a cancelled build stops
+   * within one item instead of finishing the render. */
+  volatile java.util.function.BooleanSupplier cancelled = () -> false;
+
+  void checkCancelled() throws java.io.InterruptedIOException {
+    if (cancelled.getAsBoolean()) throw new java.io.InterruptedIOException("build cancelled");
+  }
+
   public Site(Path source, Path dest) {
     this(source, dest, null, null);
   }
@@ -581,6 +589,7 @@ public final class Site {
     List<java.util.concurrent.Callable<Void>> jobs = new ArrayList<>();
     for (StaticFile s : staticWriteSet()) {
       jobs.add(() -> {
+        checkCancelled();
         SiteFiles.copy(s.path, staged(dest.resolve(s.destinationRelative)), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
         return null;
       });
@@ -636,8 +645,7 @@ public final class Site {
   }
 
   static int ioThreads() {
-    String v = System.getenv("SHIM_IO_THREADS");
-    return v != null ? Integer.parseInt(v) : Math.max(4, Math.min(32, Runtime.getRuntime().availableProcessors() * 2));
+    return Main.threadsFromEnv("SHIM_IO_THREADS", Math.max(4, Math.min(32, Runtime.getRuntime().availableProcessors() * 2)));
   }
 
   static void runParallel(List<java.util.concurrent.Callable<Void>> jobs, int threads) throws IOException {
