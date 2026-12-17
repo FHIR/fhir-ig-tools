@@ -16,8 +16,9 @@ was (Jekyll renders every page before its cleaner and writes run; the shim strea
 `<destination>/.jekyll-shim-staging-*` and moves them into place only after the whole build succeeded, so a
 failure creates or deletes nothing in the destination; a destination that didn't exist isn't created).
 
-Tunables (environment): `SHIM_RENDER_THREADS` (default = CPUs), `SHIM_IO_THREADS` (default 2×CPUs,
-4–32), `SHIM_TIMING=1` (per-phase timings on stderr).
+Tunables (environment): `SHIM_RENDER_THREADS` (default CPUs, at most 8), `SHIM_IO_THREADS` (default 2×CPUs,
+4–32), `SHIM_TIMING=1` (per-phase timings on stderr). A thread count that is not a positive integer is ignored
+with a warning on stderr. `build --help` lists the command-line options; an invalid `--timezone` exits 2.
 
 ## 2. In-process (prototyped)
 Running the shim as a library inside the publisher's JVM removes the JVM startup and lets the publisher
@@ -39,9 +40,20 @@ come from the render threads, so a provider over non-thread-safe code serializes
 publisher generate fragments on first use (~75–86% of `_includes` are never included); the prototype showed that
 doing so safely needs publisher changes (renderers that read only settled state), so it is not being pursued for
 now (README, "Work in progress").
-The build runs on its own large-stack thread. The shim depends only on the JDK and this repository's `common`
-module (the libyaml event layer), so it can be used as the one self-contained `jekyll.jar` (common shaded in), or
-as the `jekyll` and `common` modules (`org.hl7.fhir.jekyll.*`, `org.hl7.fhir.common.yaml`).
+The build runs on its own large-stack thread. Interrupting the calling thread cancels it: workers stop before
+the next page or static copy, `Shim.build` waits for its writers, discards the staged output and throws
+`ShimException("interrupted")`. An interrupt that arrives after the commit returns the result with the interrupt
+flag set. A page already rendering finishes first, so a hard deadline needs a separate JVM.
+`Options.safe(true)` sets `site.safe` and, unlike Ruby Jekyll's `--safe`, reads no `_config.yml` from the source:
+only a file given to `configFile` (the log names a skipped `_config.yml`).
+
+All file access goes through FHIR Core's `ManagedFileAccess`, so the host's policy applies. A path the policy
+refuses reads as missing to existence checks (logged at DEBUG through `System.Logger`); reading or writing it fails
+the build. The shim depends on the JDK, this repository's `common` module (the libyaml event layer) and
+`org.hl7.fhir.utilities`. An application that has FHIR Core, such as the publisher, uses the thin module jar
+(`org.hl7.fhir:fhir-ig-jekyll`, with `fhir-ig-common`) and its own `org.hl7.fhir.utilities`. The self-contained
+`jekyll.jar` bundles common and those utilities classes without relocation; it is for the command line, and on a
+class path with another copy of FHIR Core it would give duplicate classes.
 
 ## 3. Rollout plan
 1. **Shadow mode (autobuilder):** build with Jekyll as today and also run the shim into a side

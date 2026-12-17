@@ -2,13 +2,13 @@
 
 The port's target is TypeScript SUSHI 3.21.1: for the same inputs and packages, the same `fsh-generated/`, console
 messages and exit status (README, PORTING.md), except where this file says otherwise (C5 package-loading messages,
-C6 predefined FHIR XML). Its runtime uses org.hl7.fhir.core 7.0.10: `org.hl7.fhir.utilities` for
+C6 predefined FHIR XML, T7 menu link escaping). Its runtime uses org.hl7.fhir.core 7.0.10: `org.hl7.fhir.utilities` for
 the package cache, registry client and `NpmPackage` (C5) and `ManagedFileAccess` / `ManagedWebAccess` for all I/O
 (PORTING.md "I/O policy"), and the r4/r4b/r5 modules' XML parsers for predefined FHIR XML (C6). Everything else FHIR-shaped is SUSHI's own code, ported.
 
 Principle (owner): the port should not carry semantics of its own where core has the capability, unless there is a
 real compatibility implication, and then the entry names the IGs that hinge on it. This file lists every such place
-(C1-C17), then the differences from TypeScript SUSHI that remain (T1-T6, and a list of minor ones).
+(C1-C17), then the differences from TypeScript SUSHI that remain (T1-T7, and a list of minor ones).
 
 Each entry: what and where; what core offers instead; why core isn't used (the TS behaviour matched, how core's
 answer differs, which IGs hinge on it); the cost of switching; a verdict. "Corpus" is the 267 IGs of the project's
@@ -505,7 +505,8 @@ SUSHI evaluates no FHIRPath: invariant expressions and extension contexts are wr
 
 ## Other differences from TypeScript SUSHI 3.21.1
 
-None of these changes `fsh-generated/`, on the corpus or (since T6's index-path fix) on Windows.
+None of T1–T6 changes `fsh-generated/`, on the corpus or (since T6's index-path fix) on Windows. T7 changes
+`fsh-generated/includes/menu.xml` only for a menu URL containing a character that must be escaped.
 
 - **T1 Malformed `sushi-config.yaml`: YAML error wording.** All 266 corpus configurations import identically. On
   1,035 malformed or unusual configurations (`MutationConfigTest`): the same accept/reject decision, configuration
@@ -520,7 +521,13 @@ None of these changes `fsh-generated/`, on the corpus or (since T6's index-path 
 - **T3 Publisher freshness and port release checks** (PORTING.md D7).
   Normal local builds skip the optional registry lookup unless `-Dsushi.versionCheck=true` or
   `SUSHI_VERSION_CHECK=true` is set. For publication, `--require-latest` always checks upstream
-  fsh-sushi through the npm registry and requires equality, including for development builds.
+  fsh-sushi through the npm registry, including for development builds. Upstream requires equality;
+  the port accepts an older version for a grace window after the newer release's publish date (npm
+  registry `time`) and warns with the deadline. The window is 30 days by default, set by
+  `--require-latest-grace <days>` or `SUSHI_REQUIRE_LATEST_GRACE_DAYS` (an invalid environment value
+  warns and uses 30; an invalid flag value is an error); `0` gives upstream's strict equality. An
+  unknown publish date fails the check. If the latest version cannot be determined (registry
+  unreachable), the port warns and continues.
   `--sushi-version` checks an exact upstream pin locally before contacting the registry.
   `--require-latest-port` independently checks GitHub for the Java release using ManagedWebAccess,
   the recorded release.properties and the sushi.jar asset. The checks can be combined. The port
@@ -536,6 +543,11 @@ None of these changes `fsh-generated/`, on the corpus or (since T6's index-path 
   use `\` on Windows, as TS's `path.relative` (`path.win32`) prints them (`NodePath.platformSeparators`; test
   `ProcessingTest$WriteFSHIndex.usesWindowsSeparatorsOnWindows`), so `fsh-generated/` is the same as TS's on Windows
   too. Paths in console messages still use `/` where TS on Windows prints `\` (log only). Linux and macOS unchanged.
+- **T7 Menu link escaping.** `IGExporter.encodeMenuXml` escapes `"`, `'`, `<`, `>` and bare `&` (existing
+  `&quot;`, `&apos;`, `&lt;`, `&gt;`, `&amp;` are kept) in both menu names and `href` values of
+  `fsh-generated/includes/menu.xml`; TS escapes only the name and writes the `href` raw. The output differs only
+  when a menu URL contains one of those characters (`a.html?x=1&y=2` becomes `a.html?x=1&amp;y=2`); TS's output is
+  then not well-formed XML.
 
 Minor (no observable output effect, or diagnostics only): `ElementDefinition.clone()` re-fetches the cached
 StructureDefinition instead of deep-copying it; MasterFisher de-duplication treats a missing key like an undefined

@@ -32,8 +32,12 @@ folder on the `PATH` (the publisher runs `cmd /C sushi ...`).
 - **Caveat: npm path.** If the publisher is configured with an npm path (`FhirSettings`), it puts that folder
   first on the `PATH` it gives SUSHI, so an npm-installed `sushi` there wins over the wrapper.
 - **Publisher version policy.** Pass `--sushi-version 3.21.1` to check an exact upstream pin before writing.
-  `--require-latest` requires the same version as the npm registry's latest fsh-sushi release. An unavailable
-  registry or mismatch stops the build. Local unpinned builds skip this check by default.
+  `--require-latest` requires the same version as the npm registry's latest fsh-sushi release, with a grace
+  window: for 30 days after a newer upstream release, the build warns (naming the deadline) and continues; after
+  that, or when the newer release's publish date cannot be determined, it stops. `--require-latest-grace <days>`
+  (or `SUSHI_REQUIRE_LATEST_GRACE_DAYS`) sets the window; `0` requires strict equality, as upstream. If the latest
+  version cannot be determined (registry unreachable), the build warns and continues. Local unpinned builds skip
+  this check by default.
   `--require-latest-port` separately checks the Java tools release on GitHub. This is the previous behavior
   of `--require-latest`. The upstream check alone does not certify a Java release for publication.
 - Offline machines: put `sushi.jar` next to the wrapper, or set `FHIR_IG_SUSHI_JAR=/path/to/sushi.jar`.

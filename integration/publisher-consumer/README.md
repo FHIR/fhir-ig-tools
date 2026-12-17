@@ -28,7 +28,10 @@ input/pagecontent. No existing IG output is replaced by this example.
 
 For two independent completed IG builds, run
 `python -B scripts/compare_publisher.py REFERENCE_IG CANDIDATE_IG` from the repository root.
-Both roots need fsh-generated and output. The comparison normalizes rendered HTML with domdiff,
-compares other files byte-for-byte, and identifies changed IG resource indexes. It deliberately
-reports volatile QA or timestamp differences for review. Keep the original build logs for independent
-warning and exit-status comparisons.
+Both roots need output; fsh-generated is compared when either root has it. The comparison normalizes
+rendered HTML with domdiff, compares other files byte-for-byte, and identifies changed IG resource
+indexes. The publisher's QA reports (`output/qa.json`, `qa.html`, `qa.min.html`, `qa.txt`) carry the
+run's date and time: by default they must exist on both sides but their content is not compared, and
+the report lists them as ignored. Add `<stage>/<path>` patterns with `--ignore PATTERN` (repeatable),
+or compare everything with `--no-default-ignores`. Other timestamp differences are still reported for
+review. Keep the original build logs for independent warning and exit-status comparisons.

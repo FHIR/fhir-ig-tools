@@ -18,6 +18,10 @@
 #                   module = liquid | kramdown | site | yaml | rouge
 #       BUILD_OUT=<dir> puts the output in jekyll/<dir> instead. Each output dir holds common's classes too,
 #       so `-cp <dir>/classes:<dir>/test-classes` is a complete classpath.
+#       Maven bootstrap: no module, site and yaml need FHIR Core's utilities (ManagedFileAccess). When
+#       jekyll/target/jekyll.jar is missing or older than jekyll/pom.xml or pom.xml, --fast first runs the Maven
+#       build `-pl jekyll -am -DskipTests package` (so it needs what a Maven build needs, below), then copies the
+#       Core classes from that jar into the output's classes. liquid, kramdown and rouge need no bootstrap.
 #
 # Where it runs: a local JDK (and `mvn` for Maven builds) when they work; otherwise the reference image
 # (Docker; DOCKER_CONTEXT / DOCKER_HOST pick the daemon, e.g. DOCKER_CONTEXT=igbuild for the Lima VM). In the

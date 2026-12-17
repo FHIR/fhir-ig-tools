@@ -139,7 +139,10 @@ code point — columns after astral characters differ; the hand parser must use 
 
 **D7 Randomness and network.** The summary box's pun (`puns.ts`) is random: port the list and selection, and
 differential comparisons drop the pun line (`scripts/classify-diff.py`). The "latest SUSHI version" check
-(`npm view fsh-sushi version`) has no Java equivalent: off by default, configurable; comparisons drop its lines.
+(`npm view fsh-sushi version`) has no Java equivalent, so the port uses TS's registry fallback
+(`registry.npmjs.org/fsh-sushi`): off by default (`-Dsushi.versionCheck=true` or `SUSHI_VERSION_CHECK=true`
+enables it), always on for `--require-latest`; comparisons drop its lines. `--require-latest` in the port allows a
+grace window after a newer upstream release and warns when the registry is unreachable (core-divergences.md T3).
 `#latest`/`#current` package resolution hits the network in both implementations: differential runs use the frozen
 package snapshot (`baseline-20261120`) + per-IG overlay.
 
@@ -209,7 +212,8 @@ accessor, `fhir-settings.json`, proxies, offline mode), so it applies to SUSHI t
   script download (`Processing.webGet`, which keeps axios's `Request failed with status code N`). Package downloads
   go through core's package cache, which already uses ManagedFileAccess/ManagedWebAccess. Timeouts are core's (15 s
   per connect/read, one retry). Before this the two Processing calls used their own `HttpClient` with 5 s connect
-  and 10 s request timeouts. Both run only for the off-by-default version check (D7) and `sushi init`.
+  and 10 s request timeouts. Both run only for the off-by-default version check and `--require-latest` (D7), and
+  `sushi init`.
 - **Settings.** `App.main` calls `ManagedWebAccess.loadFromFHIRSettings()`, as the publisher does:
   `~/.fhir/fhir-settings.json` (or `-Dfhir.settings.path=`) applies, including `prohibitNetworkAccess`, configured
   package servers and their authentication, and SSRF protection. Tests, which call `App.run`, don't load it.
@@ -323,7 +327,7 @@ was accepted. Accepted contract changes are announced in the `main` commit messa
 
 `docs/core-divergences.md` lists every place where the port does not use org.hl7.fhir.core although core has the
 capability (C1-C17: why, which IGs hinge on it, verdict), including package resolution (C5) and FHIR XML (C6), and
-every other known behaviour difference from TS SUSHI 3.21.1 (T1-T6 and minor ones). Add entries there, never
+every other known behaviour difference from TS SUSHI 3.21.1 (T1-T7 and minor ones). Add entries there, never
 silently.
 
 ## 7. Monorepo move (done)
