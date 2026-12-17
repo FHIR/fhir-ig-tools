@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
-import java.nio.file.Files;
+import org.hl7.fhir.jekyll.io.SiteFiles;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
@@ -179,28 +179,37 @@ public final class Site {
     return out;
   }
 
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> readConfig(Path file) {
+    Object yaml = org.hl7.fhir.jekyll.yaml.Yaml.loadFile(file);
+    if (yaml == null || Boolean.FALSE.equals(yaml)) return new LinkedHashMap<>();
+    if (yaml instanceof Map) return new LinkedHashMap<>((Map<String, Object>) yaml);
+    throw new IllegalArgumentException("Configuration file: (INVALID) " + file);
+  }
+
+  /** Set by the builder. Read before each page and each static copy, so a cancelled build stops
+   * within one item instead of finishing the render. */
+  volatile java.util.function.BooleanSupplier cancelled = () -> false;
+
+  void checkCancelled() throws java.io.InterruptedIOException {
+    if (cancelled.getAsBoolean()) throw new java.io.InterruptedIOException("build cancelled");
+  }
+
   public Site(Path source, Path dest) {
     this(source, dest, null, null);
   }
 
   /**
-   * @param userConfig if non-null, used instead of reading _config.yml (tests)
+   * @param userConfig if non-null, used instead of reading _config.yml
    * @param dataOverride if non-null, used as site.data instead of reading _data (tests)
    */
   @SuppressWarnings("unchecked")
   public Site(Path source, Path dest, Map<String, Object> userConfig, Map<String, Object> dataOverride) {
     this.source = source.toAbsolutePath().normalize();
     this.dest = dest.toAbsolutePath().normalize();
-    Map<String, Object> user = userConfig != null ? userConfig : new LinkedHashMap<>();
     Path cfgFile = this.source.resolve("_config.yml");
-    if (userConfig == null && Files.isRegularFile(cfgFile)) {
-      Object y = org.hl7.fhir.jekyll.yaml.Yaml.loadFile(cfgFile); // SafeYAML.load_file(file) || {}
-      if (y instanceof Map) {
-        user = (Map<String, Object>) y;
-      } else if (y != null && y != Boolean.FALSE) {
-        throw new IllegalArgumentException("Configuration file: (INVALID) " + cfgFile);
-      }
-    }
+    Map<String, Object> user = userConfig != null ? userConfig
+        : SiteFiles.isRegularFile(cfgFile) ? readConfig(cfgFile) : Map.of();
     Map<String, Object> cfg = JekyllConfig.build(user, this.source.toString(), this.dest.toString());
     this.config = cfg;
     this.exclude = new ArrayList<>(stringList(cfg.get("exclude")));
@@ -225,7 +234,7 @@ public final class Site {
 
   public static String readUtf8(Path p) {
     try {
-      String s = Files.readString(p, StandardCharsets.UTF_8);
+      String s = SiteFiles.readString(p, StandardCharsets.UTF_8);
       return s.startsWith("﻿") ? s.substring(1) : s;
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -276,7 +285,7 @@ public final class Site {
   private void listDirectory(String dir, List<String> files) {
     Path base = dir.isEmpty() ? source : source.resolve(dir);
     String[] entries;
-    try (Stream<Path> s = Files.list(base)) {
+    try (Stream<Path> s = SiteFiles.list(base)) {
       entries = s.map(p -> p.getFileName().toString()).sorted().toArray(String[]::new);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -287,7 +296,7 @@ public final class Site {
       if (p.equals(dest)) {
         continue;
       }
-      if (Files.isDirectory(p)) {
+      if (SiteFiles.isDirectory(p)) {
         listDirectory(rel, files);
       } else {
         files.add(rel);
@@ -303,7 +312,7 @@ public final class Site {
   private void readDirectory(String dir) {
     Path base = dir.isEmpty() ? source : source.resolve(dir);
     String[] entries;
-    try (Stream<Path> s = Files.list(base)) {
+    try (Stream<Path> s = SiteFiles.list(base)) {
       entries = s.map(p -> p.getFileName().toString()).sorted().toArray(String[]::new);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -311,10 +320,10 @@ public final class Site {
     for (String e : filter(dir, Arrays.asList(entries))) {
       String rel = dir.isEmpty() ? e : dir + "/" + e;
       Path p = source.resolve(rel);
-      if (p.equals(dest) || dest.startsWith(p) && Files.isDirectory(p) && p.equals(dest)) {
+      if (p.equals(dest) || dest.startsWith(p) && SiteFiles.isDirectory(p) && p.equals(dest)) {
         continue;
       }
-      if (Files.isDirectory(p)) {
+      if (SiteFiles.isDirectory(p)) {
         if (!p.equals(dest)) {
           readDirectory(rel);
         }
@@ -361,7 +370,7 @@ public final class Site {
   private boolean globInclude(List<String> patterns, String entry) {
     // Jekyll compares forward-slash paths on every OS (File.join); normalize Windows separators
     String entryWithSource = source.resolve(entry).toString().replace('\\', '/');
-    boolean isDir = Files.isDirectory(source.resolve(entry));
+    boolean isDir = SiteFiles.isDirectory(source.resolve(entry));
     for (String pattern : patterns) {
       String patternWithSource = source.resolve(pattern).toString().replace('\\', '/') + (pattern.endsWith("/") ? "/" : "");
       if (fnmatch(patternWithSource, entryWithSource) || entryWithSource.startsWith(patternWithSource)
@@ -402,7 +411,7 @@ public final class Site {
   }
 
   static boolean hasYamlHeader(Path p) {
-    try (var in = Files.newInputStream(p)) {
+    try (var in = SiteFiles.newInputStream(p)) {
       byte[] head = in.readNBytes(512);
       String s = new String(head, StandardCharsets.UTF_8);
       int nl = s.indexOf('\n');
@@ -492,13 +501,13 @@ public final class Site {
     }
     staticDests = staticDestinations();
     createdRoot = null;
-    for (Path d = dest; d != null && !Files.exists(d); d = d.getParent()) {
+    for (Path d = dest; d != null && !SiteFiles.exists(d); d = d.getParent()) {
       createdRoot = d;
     }
-    Files.createDirectories(dest);
-    stage = Files.createTempDirectory(dest, STAGE_PREFIX);
+    SiteFiles.createDirectories(dest);
+    stage = SiteFiles.createTempDirectory(dest, STAGE_PREFIX);
     for (Path d : newDirs) {
-      Files.createDirectories(staged(d));
+      SiteFiles.createDirectories(staged(d));
     }
   }
 
@@ -517,11 +526,11 @@ public final class Site {
     }
     cleanup(newFiles);
     for (Path d : newDirs) {
-      Files.createDirectories(d);
+      SiteFiles.createDirectories(d);
     }
     List<Path> files = new ArrayList<>();
-    try (Stream<Path> w = Files.walk(stage)) {
-      w.filter(Files::isRegularFile).forEach(files::add);
+    try (Stream<Path> w = SiteFiles.walk(stage)) {
+      w.filter(SiteFiles::isRegularFile).forEach(files::add);
     }
     List<java.util.concurrent.Callable<Void>> jobs = new ArrayList<>();
     int chunk = Math.max(1, files.size() / (ioThreads() * 4) + 1);
@@ -531,10 +540,10 @@ public final class Site {
         for (Path f : part) {
           Path to = dest.resolve(stage.relativize(f).toString());
           try {
-            Files.move(f, to, StandardCopyOption.REPLACE_EXISTING);
+            SiteFiles.move(f, to, StandardCopyOption.REPLACE_EXISTING);
           } catch (java.nio.file.NoSuchFileException e) { // a late static file's folder: not among newDirs
-            Files.createDirectories(to.getParent());
-            Files.move(f, to, StandardCopyOption.REPLACE_EXISTING);
+            SiteFiles.createDirectories(to.getParent());
+            SiteFiles.move(f, to, StandardCopyOption.REPLACE_EXISTING);
           }
         }
         return null;
@@ -571,7 +580,7 @@ public final class Site {
       p.output = null;
       return;
     }
-    Files.writeString(staged(dest.resolve(p.destinationRelative())), p.output == null ? "" : p.output, StandardCharsets.UTF_8);
+    SiteFiles.writeString(staged(dest.resolve(p.destinationRelative())), p.output == null ? "" : p.output, StandardCharsets.UTF_8);
     p.output = null;
   }
 
@@ -580,7 +589,8 @@ public final class Site {
     List<java.util.concurrent.Callable<Void>> jobs = new ArrayList<>();
     for (StaticFile s : staticWriteSet()) {
       jobs.add(() -> {
-        Files.copy(s.path, staged(dest.resolve(s.destinationRelative)), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+        checkCancelled();
+        SiteFiles.copy(s.path, staged(dest.resolve(s.destinationRelative)), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
         return null;
       });
     }
@@ -606,8 +616,8 @@ public final class Site {
       }
       StaticFile s = new StaticFile(rel, p);
       Path out = staged(dest.resolve(s.destinationRelative));
-      Files.createDirectories(out.getParent());
-      Files.copy(p, out, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+      SiteFiles.createDirectories(out.getParent());
+      SiteFiles.copy(p, out, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
       staticFiles.add(s);
       late.add(rel);
     }
@@ -635,12 +645,13 @@ public final class Site {
   }
 
   static int ioThreads() {
-    String v = System.getenv("SHIM_IO_THREADS");
-    return v != null ? Integer.parseInt(v) : Math.max(4, Math.min(32, Runtime.getRuntime().availableProcessors() * 2));
+    return Main.threadsFromEnv("SHIM_IO_THREADS", Math.max(4, Math.min(32, Runtime.getRuntime().availableProcessors() * 2)));
   }
 
   static void runParallel(List<java.util.concurrent.Callable<Void>> jobs, int threads) throws IOException {
-    java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads);
+    java.time.ZoneId zone = org.hl7.fhir.jekyll.liquid.RubyTime.buildZone();
+    java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads,
+        task -> new Thread(() -> org.hl7.fhir.jekyll.liquid.RubyTime.inZone(zone, task), "jekyll-io"));
     try {
       for (java.util.concurrent.Future<Void> f : ex.invokeAll(jobs)) {
         try {
@@ -660,12 +671,12 @@ public final class Site {
       Thread.currentThread().interrupt();
       throw new IOException(e);
     } finally {
-      ex.shutdownNow();
+      Builder.stopWorkers(ex);
     }
   }
 
   private void cleanup(Set<Path> newFiles) throws IOException {
-    if (!Files.isDirectory(dest)) {
+    if (!SiteFiles.isDirectory(dest)) {
       return;
     }
     Set<Path> newDirs = new HashSet<>();
@@ -681,7 +692,7 @@ public final class Site {
       }
     }
     List<Path> obsolete = new ArrayList<>();
-    Files.walkFileTree(dest, new SimpleFileVisitor<>() {
+    SiteFiles.walkFileTree(dest, new SimpleFileVisitor<>() {
       @Override
       public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes a) {
         if (stage != null && d.equals(stage)) {
@@ -712,7 +723,7 @@ public final class Site {
         if (keepDirs.contains(f)) {
           return;
         }
-        boolean isNewDirAsFile = newDirs.contains(f) && Files.isRegularFile(f);
+        boolean isNewDirAsFile = newDirs.contains(f) && SiteFiles.isRegularFile(f);
         if ((!newFiles.contains(f) && !newDirs.contains(f)) || isNewDirAsFile) {
           obsolete.add(f);
         }
@@ -724,17 +735,17 @@ public final class Site {
   }
 
   private static void deleteRecursively(Path p) throws IOException {
-    if (!Files.exists(p)) {
+    if (!SiteFiles.exists(p)) {
       return;
     }
-    if (Files.isDirectory(p)) {
-      try (Stream<Path> s = Files.walk(p)) {
+    if (SiteFiles.isDirectory(p)) {
+      try (Stream<Path> s = SiteFiles.walk(p)) {
         for (Path q : s.sorted((a, b) -> b.getNameCount() - a.getNameCount()).toList()) {
-          Files.deleteIfExists(q);
+          SiteFiles.deleteIfExists(q);
         }
       }
     } else {
-      Files.deleteIfExists(p);
+      SiteFiles.deleteIfExists(p);
     }
   }
 }

@@ -21,7 +21,7 @@ jekyll/            the shim
   pom.xml          artifact org.hl7.fhir:fhir-ig-jekyll; also writes target/jekyll.jar, the release jar
   src/main/java/org/hl7/fhir/jekyll/…        Shim, IncludeProvider, ShimException, liquid, kramdown, rouge,
                                              yaml (Psych/SafeYAML construction), site, util
-  src/test/java/…  main()-style case runners and checks (DiffRunner, ShimApiCheck, …)
+  src/test/java/…  main()-style case runners and checks (DiffRunner, ShimApiCheck, ManagedPolicyCheck, …)
   tests/ oracle/   differential suites and the Ruby oracle
   jekyll-shim, jekyll-shim.cmd               the self-downloading wrappers (stamped at release)
   README.md, INTEGRATION.md, NOTES-*.md
@@ -62,7 +62,7 @@ compiled with `--release 17` whatever the JDK, so `jekyll.jar` keeps running on 
 ./build.sh -B -pl jekyll -am package   # one module and what it needs (the shim)
 ./build.sh -B -pl sushi -am package    # SUSHI (sushi/scripts/build.sh wraps this; SUSHI_BUILD_DIR moves sushi's target/)
 mvn -B package                      # plain Maven works too
-./build.sh --fast                   # shim only, plain javac, no Maven: common + jekyll -> jekyll/build/{classes,test-classes,jekyll.jar}
+./build.sh --fast                   # shim only, javac after Maven bootstrap: common + jekyll -> jekyll/build/{classes,test-classes,jekyll.jar}
 ./build.sh --fast yaml              # one jekyll package (liquid|kramdown|site|yaml|rouge) + util + common -> jekyll/build-yaml/
 ```
 
@@ -72,7 +72,7 @@ Every module is compiled with `--release 17` (the IG Publisher's level); the enf
 Outputs:
 - Maven: `common/target/classes`, `jekyll/target/classes`, `jekyll/target/test-classes`, the thin module jar
   `jekyll/target/fhir-ig-jekyll-<version>.jar`, and **`jekyll/target/jekyll.jar`**. That last one is self-contained:
-  common's YAML event layer is shaded in (its JS value model is left out, the shim doesn't use it), and
+  FHIR utilities and common's YAML event layer are shaded in (its JS value model is left out, the shim doesn't use it), and
   `Main-Class` is `org.hl7.fhir.jekyll.site.Main`.
 - Maven, sushi: `sushi/target/fhir-ig-sushi-<version>.jar` (module classes only) and **`sushi/target/sushi.jar`**
   (about 78 MB): `common`, org.hl7.fhir.utilities and r4/r4b/r5, xpp3, commons-compress and the libraries core
@@ -82,6 +82,10 @@ Outputs:
 - `--fast` puts common's classes into each output dir's `classes/` as well, so `-cp <dir>/classes:<dir>/test-classes`
   is a complete classpath. The per-package builds let parallel workers compile their own package while someone
   else's half-finished code elsewhere doesn't compile. `BUILD_OUT=<dir>` picks another dir under `jekyll/`.
+- The Maven bootstrap: `--fast` with no module, `site` or `yaml` needs FHIR Core's utilities (`ManagedFileAccess`).
+  When `jekyll/target/jekyll.jar` is missing or older than `jekyll/pom.xml` or `pom.xml`, `--fast` first runs
+  `./build.sh -B -q -pl jekyll -am -DskipTests package` (so it needs what a Maven build needs), then copies the
+  Core classes from that jar into the output's `classes/`. `liquid`, `kramdown` and `rouge` build with javac alone.
 - The jars are reproducible: the POM sets `project.build.outputTimestamp`, so the same sources built with the
   same JDK give the same `jekyll.jar` (and `sushi.jar`) bytes.
 
@@ -103,6 +107,7 @@ doesn't count) and, for Maven builds, when `mvn` is on the PATH. Otherwise it ru
 | SUSHI differential, corpus | `sushi/scripts/corpus-diff.sh [-j N] [list]` | `diff-run.sh` over the 267 FSH IGs |
 | Differential suites vs recorded Ruby output | `scripts/test-suites.sh` | builds with Maven first unless `SHIM_NO_BUILD=1`. Runs against `jekyll/target/jekyll.jar` + `test-classes`, i.e. the release jar itself. `SHIM_BUILD=jekyll/build[-<module>]` tests a `--fast` build instead. `SHIM_W_SUITES=1` (repo at `/w`) adds the YAML file suites. |
 | In-process API | `java -cp jekyll/target/jekyll.jar:jekyll/target/test-classes org.hl7.fhir.jekyll.test.site.ShimApiCheck` | |
+| File policy | `java -cp jekyll/target/jekyll.jar:jekyll/target/test-classes org.hl7.fhir.jekyll.test.site.ManagedPolicyCheck` | builds with `jekyll.jar`'s own `ManagedFileAccess` and no other FHIR Core classes on the class path: paths outside the allowed list are invisible, reads and an outside destination are refused, and the `PROHIBITED` policy fails the build with nothing written |
 | Wrapper end to end | `scripts/e2e.sh` | `jekyll/jekyll-shim` picks up `jekyll/target/jekyll.jar` (then `jekyll/build/jekyll.jar`) in a source checkout |
 | Wrapper bootstrap | `scripts/test-wrapper.sh [jar]` | defaults to `jekyll/target/jekyll.jar` |
 | SUSHI wrapper end to end | `scripts/sushi-e2e.sh [wrapper-dir] [sushi.jar]` | `sushi/tests/e2e/ig` through the wrapper (default `sushi/sushi`, which picks up `sushi/target/sushi.jar`) and through `java -jar sushi.jar`: same `fsh-generated/`, output and exit status; `--version` and an error exit pass through. Downloads the FHIR packages the project needs on first use |
@@ -115,14 +120,14 @@ doesn't count) and, for Maven builds, when `mvn` is on the PATH. Otherwise it ru
 
 ## Module rules
 
-![Modules: jekyll (Java 17) depends only on common and builds jekyll.jar; sushi (Java 17) depends on common and org.hl7.fhir.core's utilities and builds sushi.jar; common (Java 17) depends on nothing; JUnit and ANTLR are test scope only](img/modules.svg)
+![Modules: jekyll (Java 17) depends on common and FHIR utilities and builds jekyll.jar; sushi (Java 17) depends on common and org.hl7.fhir.core's utilities and builds sushi.jar; common (Java 17) depends on nothing; JUnit and ANTLR are test scope only](img/modules.svg)
 
 The Maven enforcer plugin checks the dependency rules on every build (`bannedDependencies`).
 
 | Module | Java | May depend on | Must not |
 |---|---|---|---|
 | `common` | 17 (`--release 17`) | nothing (JDK only); test-scope libraries such as JUnit are fine | depend on any other module or library, or carry one tool's semantics by default. Put a port's shared lower layer here; behavior only one tool needs is opt-in (like the event layer's yaml110 mode), never the default. |
-| `jekyll` | 17 | `common` only (plus test scope) | depend on `sushi` or any library: `jekyll.jar` must stay a self-contained, dependency-free jar that runs on Java 17 |
+| `jekyll` | 17 | `common` and `org.hl7.fhir.utilities` (plus test scope) | depend on `sushi` or additional direct runtime libraries without review |
 | `sushi` | 21 | `common`, the FHIR core libraries the IG Publisher ships (`ca.uhn.hapi.fhir:org.hl7.fhir.*`; today `org.hl7.fhir.utilities` for the package cache and `r4`/`r4b`/`r5` for predefined FHIR XML), xpp3 (core's XML parsers need it), commons-compress at runtime (core's package cache needs it), test-scope libraries (JUnit, the ANTLR oracle). Enforcer `bannedDependencies` checks the direct dependencies; `build.DependencyRuleTest` checks that main code imports only the JDK, `org.hl7.fhir.{sushi,common,utilities}` (and r4/r4b/r5 model classes in `fhirdefs/FhirXml`), not the libraries core brings along | be depended on by `common` or `jekyll` |
 
 More rules:
@@ -206,18 +211,21 @@ version and re-apply the upstream change by hand.
   tag (`scripts/stamp-wrappers.sh`, `--sushi` for the SUSHI wrappers), not from the POM. The workflow runs both
   wrappers end to end before publishing, and again against the published assets.
 - **jekyll.jar:** one self-contained jar, `Main-Class` `org.hl7.fhir.jekyll.site.Main`, CLI
-  `java -jar jekyll.jar build --destination <dir>`, no dependencies: common's YAML event layer is shaded in (its JS
-  value model is left out). The in-process route (the publisher calling `Shim.build`) can use it as one jar; a Maven
-  consumer would use `fhir-ig-jekyll` + `fhir-ig-common`, which are not published to a Maven repository yet
+  `java -jar jekyll.jar build --destination <dir>`, FHIR utilities and common's YAML event layer are shaded in (its JS
+  value model is left out), without relocation. The in-process route (the publisher calling `Shim.build`) uses the
+  thin Jekyll and common modules with the host's own FHIR utilities instead, so the class path has one copy of
+  FHIR Core (`jekyll/INTEGRATION.md`). The tools modules are not published to a Maven repository yet
   ("Publishing to Maven Central" below).
 - **sushi.jar:** one self-contained jar (about 40 MB), `Main-Class` `org.hl7.fhir.sushi.App`, `Multi-Release: true`,
   SUSHI's command line. It bundles `common`, org.hl7.fhir.core's utilities and their libraries; their Apache
   `NOTICE` files are merged into `META-INF/NOTICE`, and `THIRD_PARTY_NOTICES.md` (which lists every bundled library
   and its license) and the repository license are in `META-INF/fhir-ig-tools/`.
-- **CI:** the `build` job (JDK 21, Linux) builds everything and runs all JUnit tests and the shim suites; the `shim`
-  job runs that `jekyll.jar` on JDK 17 and 21 on Linux, macOS and Windows; the `sushi` job runs that `sushi.jar`
-  through the wrapper (`sushi-e2e.sh`, `test-sushi-wrapper.sh`) on Linux, macOS and Windows with JDK 17 and 21; the
-  `jdk17` job builds every module and runs all JUnit tests on JDK 17.
+- **CI:** the `build` job (JDK 21, Linux) builds everything and runs all JUnit tests, the dependency guard
+  (`scripts/check_tool_boundaries.py`), the publisher comparison checks and the shim suites; the `windows-sushi`
+  job runs SUSHI's JUnit tests on Windows with JDK 17; the `shim` job runs that `jekyll.jar` on JDK 17 and 21 on
+  Linux, macOS and Windows, including `ManagedPolicyCheck`; the `sushi` job runs that `sushi.jar` through the
+  wrapper (`sushi-e2e.sh`, `test-sushi-wrapper.sh`) on Linux, macOS and Windows with JDK 17 and 21; the `jdk17` job
+  builds every module and runs all JUnit tests on JDK 17. Every job has a timeout (30 or 45 minutes).
 
 ## Publishing to Maven Central
 

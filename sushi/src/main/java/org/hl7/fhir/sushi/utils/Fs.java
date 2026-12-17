@@ -196,7 +196,8 @@ public final class Fs {
   private static IOException translateWrite(String p, FileNotFoundException e) throws IOException {
     File f = file(p);
     String s = Path.of(sys(p)).toString();
-    File parent = f.getAbsoluteFile().getParentFile();
+    String parentName = f.getAbsoluteFile().getParent();
+    File parent = parentName == null ? null : file(parentName);
     IOException r = f.isDirectory() ? new FileSystemException(s, null, "Is a directory")
         : parent != null && !parent.exists() ? new NoSuchFileException(s)
         : parent != null && !parent.isDirectory() ? new FileSystemException(s, null, "Not a directory")

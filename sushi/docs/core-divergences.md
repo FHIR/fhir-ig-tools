@@ -2,13 +2,13 @@
 
 The port's target is TypeScript SUSHI 3.21.1: for the same inputs and packages, the same `fsh-generated/`, console
 messages and exit status (README, PORTING.md), except where this file says otherwise (C5 package-loading messages,
-C6 predefined FHIR XML). Its runtime uses org.hl7.fhir.core 7.0.6: `org.hl7.fhir.utilities` for
+C6 predefined FHIR XML, T7 menu link escaping). Its runtime uses org.hl7.fhir.core 7.0.10: `org.hl7.fhir.utilities` for
 the package cache, registry client and `NpmPackage` (C5) and `ManagedFileAccess` / `ManagedWebAccess` for all I/O
 (PORTING.md "I/O policy"), and the r4/r4b/r5 modules' XML parsers for predefined FHIR XML (C6). Everything else FHIR-shaped is SUSHI's own code, ported.
 
 Principle (owner): the port should not carry semantics of its own where core has the capability, unless there is a
 real compatibility implication, and then the entry names the IGs that hinge on it. This file lists every such place
-(C1-C17), then the differences from TypeScript SUSHI that remain (T1-T6, and a list of minor ones).
+(C1-C17), then the differences from TypeScript SUSHI that remain (T1-T7, and a list of minor ones).
 
 Each entry: what and where; what core offers instead; why core isn't used (the TS behaviour matched, how core's
 answer differs, which IGs hinge on it); the cost of switching; a verdict. "Corpus" is the 267 IGs of the project's
@@ -505,7 +505,8 @@ SUSHI evaluates no FHIRPath: invariant expressions and extension contexts are wr
 
 ## Other differences from TypeScript SUSHI 3.21.1
 
-None of these changes `fsh-generated/`, on the corpus or (since T6's index-path fix) on Windows.
+None of T1–T6 changes `fsh-generated/`, on the corpus or (since T6's index-path fix) on Windows. T7 changes
+`fsh-generated/includes/menu.xml` only for a menu URL containing a character that must be escaped.
 
 - **T1 Malformed `sushi-config.yaml`: YAML error wording.** All 266 corpus configurations import identically. On
   1,035 malformed or unusual configurations (`MutationConfigTest`): the same accept/reject decision, configuration
@@ -517,30 +518,20 @@ None of these changes `fsh-generated/`, on the corpus or (since T6's index-path 
 - **T2 JS TypeError crash paths.** Where TS crashes with a JS TypeError on unexpected input, the port reproduces it at
   the sites the differential found, with V8's text (corpus WHO smart-trust: `Cannot read properties of undefined
   (reading 'sdType')`); elsewhere Java fails with its own message.
-- **T3 Latest-SUSHI-version check off by default; `--require-latest` checks the port's releases** (PORTING.md D7).
-  Without the check the summary box has no version block, as in TS when the running release is the latest.
-  `-Dsushi.versionCheck=true` / `SUSHI_VERSION_CHECK=true` enables it, with TS's source and messages: the port runs
-  no `npm view`, so its first source fails (`Unable to determine the latest version of sushi: npm is not used by the
-  Java port of SUSHI`, info) and the npm registry (https://registry.npmjs.org/fsh-sushi) is asked.
-  `--require-latest` (which the IG Publisher passes on the ci-build) does not ask npm: TS SUSHI fails once npm lists a
-  newer `fsh-sushi`, which for the port would mean every autobuilder build fails on the day TS SUSHI releases. The
-  port's releases are fhir-ig-tools releases (each has a `sushi.jar` porting one SUSHI version), so it checks that
-  this `sushi.jar` is from the latest one: `GET https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest`
-  through `ManagedWebAccess` (`-Dsushi.releasesUrl=` overrides it), comparing its `tag_name` (without `v`) with the
-  release the jar was built as (`org/hl7/fhir/sushi/release.properties`, `-Dsushi.release=` from the tag in
-  `release.yml`; else the pom version). Outcomes (`Processing.checkLatestPortRelease`, `App`):
-  - this release or newer: passes; the summary has no version block.
-  - an older release: `Current SUSHI version (SUSHI 3.21.1 (Java port, fhir-ig-tools release 0.2.0)) is not the
-    latest version: the latest fhir-ig-tools release is 0.3.0. Upgrade to the latest release
-    (https://github.com/jmandel/fhir-ig-tools/releases/latest: sushi.jar, or the sushi wrapper, which pins its
-    version) or run SUSHI again without the --require-latest flag.`, exit 1.
-  - a development build (`-SNAPSHOT`, or no recorded release): the same error, `this sushi.jar is a development build,
-    not a release;`.
-  - the latest release cannot be determined (no network, GitHub's rate limit, no `tag_name`): `... could not be
-    checked: the latest fhir-ig-tools release is undetermined (<url>: <reason>).`, exit 1, as TS fails when npm
-    can't tell it the latest version.
-  - the latest release has no `sushi.jar` asset (v0.1.0 was Jekyll only): not counted as newer; passes.
-  Tests: `ProcessingTest$CheckLatestPortRelease` (8), `AppRequireLatestTest` (3), fetch stubbed.
+- **T3 Publisher freshness and port release checks** (PORTING.md D7).
+  Normal local builds skip the optional registry lookup unless `-Dsushi.versionCheck=true` or
+  `SUSHI_VERSION_CHECK=true` is set. For publication, `--require-latest` always checks upstream
+  fsh-sushi through the npm registry, including for development builds. Upstream requires equality;
+  the port accepts an older version for a grace window after the newer release's publish date (npm
+  registry `time`) and warns with the deadline. The window is 30 days by default, set by
+  `--require-latest-grace <days>` or `SUSHI_REQUIRE_LATEST_GRACE_DAYS` (an invalid environment value
+  warns and uses 30; an invalid flag value is an error); `0` gives upstream's strict equality. An
+  unknown publish date fails the check. If the latest version cannot be determined (registry
+  unreachable), the port warns and continues.
+  `--sushi-version` checks an exact upstream pin locally before contacting the registry.
+  `--require-latest-port` independently checks GitHub for the Java release using ManagedWebAccess,
+  the recorded release.properties and the sushi.jar asset. The checks can be combined. The port
+  check retains the historical exception for releases containing only Jekyll.
 - **T4 `sushi update-dependencies`.** TS re-serialises the whole `sushi-config.yaml` with the yaml library (its
   prompt warns about formatting); the port edits only the version scalars of the top-level `dependencies` block and
   keeps every other byte. Same resulting configuration.
@@ -552,6 +543,11 @@ None of these changes `fsh-generated/`, on the corpus or (since T6's index-path 
   use `\` on Windows, as TS's `path.relative` (`path.win32`) prints them (`NodePath.platformSeparators`; test
   `ProcessingTest$WriteFSHIndex.usesWindowsSeparatorsOnWindows`), so `fsh-generated/` is the same as TS's on Windows
   too. Paths in console messages still use `/` where TS on Windows prints `\` (log only). Linux and macOS unchanged.
+- **T7 Menu link escaping.** `IGExporter.encodeMenuXml` escapes `"`, `'`, `<`, `>` and bare `&` (existing
+  `&quot;`, `&apos;`, `&lt;`, `&gt;`, `&amp;` are kept) in both menu names and `href` values of
+  `fsh-generated/includes/menu.xml`; TS escapes only the name and writes the `href` raw. The output differs only
+  when a menu URL contains one of those characters (`a.html?x=1&y=2` becomes `a.html?x=1&amp;y=2`); TS's output is
+  then not well-formed XML.
 
 Minor (no observable output effect, or diagnostics only): `ElementDefinition.clone()` re-fetches the cached
 StructureDefinition instead of deep-copying it; MasterFisher de-duplication treats a missing key like an undefined

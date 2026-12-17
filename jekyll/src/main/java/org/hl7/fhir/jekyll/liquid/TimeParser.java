@@ -448,7 +448,7 @@ final class TimeParser {
       return RubyTime.fixed(i, ZoneOffset.ofTotalSeconds(off));
     }
     // local time; ambiguous/gap handling follows java.time's defaults
-    Instant i = ldt.atZone(RubyTime.localZone).toInstant();
+    Instant i = ldt.atZone(RubyTime.buildZone()).toInstant();
     return RubyTime.ofInstant(i);
   }
 }

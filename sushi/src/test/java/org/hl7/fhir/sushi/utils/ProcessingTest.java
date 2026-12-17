@@ -263,7 +263,7 @@ class ProcessingTest {
     void shouldDefaultTheOutputDirectoryToTheGrandparentOfTheInput() {
       String input = path.join(tempRoot, "my-input", "my-fsh");
       String outputDir = ensureOutputDir(input, null);
-      assertEquals(tempRoot, outputDir);
+      assertEquals(NodePath.normalize(tempRoot), outputDir);
       assertTrue(fs.existsSync(outputDir));
       JsAssert.assertMatches("No output path specified", loggerSpy.getLastMessage("info"));
     }
@@ -277,7 +277,7 @@ class ProcessingTest {
       fs.outputFileSync(path.join(fshGenerated, "fsh-index.txt"), "old");
       String input = path.join(tempRoot, "my-input", "my-fsh");
       String outputDir = ensureOutputDir(input, null);
-      assertEquals(tempRoot, outputDir);
+      assertEquals(NodePath.normalize(tempRoot), outputDir);
       assertTrue(fs.existsSync(outputDir));
       assertTrue(fs.existsSync(fshGenerated));
       assertEquals(0, fs.readdirSync(fshGenerated).size());
@@ -292,7 +292,7 @@ class ProcessingTest {
       fs.outputFileSync(fshGenerated, "not a folder");
       String input = path.join(tempRoot, "my-input", "my-fsh");
       String outputDir = ensureOutputDir(input, null);
-      assertEquals(tempRoot, outputDir);
+      assertEquals(NodePath.normalize(tempRoot), outputDir);
       assertTrue(fs.existsSync(outputDir));
       JsAssert.assertMatches("Unable to empty existing fsh-generated folder.*: .*fsh-generated", "",
           loggerSpy.getLastMessage("error"));
@@ -1669,7 +1669,7 @@ class ProcessingTest {
           "Questionnaire-my-questions\\.json\\s+MyQuestions\\s+Instance\\s+Questions\\.fsh\\s+2 - 28", "s",
           textContents);
       Pattern secretRegex = jsRegex("Observation-secret-observation\\.json\\s+SecretObservation\\s+Instance\\s+secrets\\"
-          + path.sep + "SecretThings\\.fsh\\s+2 - 39", "s");
+          + java.io.File.separator + "SecretThings\\.fsh\\s+2 - 39", "s");
       assertMatchesPattern(secretRegex, textContents);
       Object jsonContents = fs.readJsonSync(jsonIndex);
       assertEquals(4, len(jsonContents));
@@ -1703,7 +1703,7 @@ class ProcessingTest {
             "outputFile": "Questionnaire-my-questions.json"
           }
           """), jsonContents);
-      assertContainsEqual(obj("fshFile", path.join("secrets", "SecretThings.fsh"), "fshName", "SecretObservation",
+      assertContainsEqual(obj("fshFile", java.nio.file.Path.of("secrets", "SecretThings.fsh").toString(), "fshName", "SecretObservation",
           "fshType", "Instance", "startLine", 2.0, "endLine", 39.0, "outputFile",
           "Observation-secret-observation.json"), jsonContents);
     }
@@ -1731,8 +1731,13 @@ class ProcessingTest {
           "Observation-secret-observation.json"), jsonContents);
       String jsonText = fs.readFileSync(path.join(tempIGPubRoot, "fsh-generated", "data", "fsh-index.json"), "utf-8");
       assertContainsText("\"fshFile\": \"secrets\\\\SecretThings.fsh\"", jsonText);
-      // and back on POSIX
-      writeFSHIndex(tempIGPubRoot, outPackage, fshRoot, new ArrayList<>());
+      // Simulate POSIX even on a Windows host.
+      try {
+        NodePath.WINDOWS = false;
+        writeFSHIndex(tempIGPubRoot, outPackage, fshRoot, new ArrayList<>());
+      } finally {
+        NodePath.WINDOWS = saved;
+      }
       assertContainsText("secrets/SecretThings.fsh",
           fs.readFileSync(path.join(tempIGPubRoot, "fsh-generated", "fsh-index.txt"), "utf-8"));
     }
@@ -1777,7 +1782,7 @@ class ProcessingTest {
           "Questionnaire-my-questions\\.json\\s+MyQuestions\\s+Instance\\s+Questions\\.fsh\\s+2 - 28", "s",
           textContents);
       Pattern secretRegex = jsRegex("Observation-secret-observation\\.json\\s+SecretObservation\\s+Instance\\s+secrets\\"
-          + path.sep + "SecretThings\\.fsh\\s+2 - 39", "s");
+          + java.io.File.separator + "SecretThings\\.fsh\\s+2 - 39", "s");
       assertMatchesPattern(secretRegex, textContents);
       assertNotContainsText("MyExtension", textContents);
       Object jsonContents = fs.readJsonSync(jsonIndex);
@@ -1802,7 +1807,7 @@ class ProcessingTest {
             "outputFile": "Questionnaire-my-questions.json"
           }
           """), jsonContents);
-      assertContainsEqual(obj("fshFile", path.join("secrets", "SecretThings.fsh"), "fshName", "SecretObservation",
+      assertContainsEqual(obj("fshFile", java.nio.file.Path.of("secrets", "SecretThings.fsh").toString(), "fshName", "SecretObservation",
           "fshType", "Instance", "startLine", 2.0, "endLine", 39.0, "outputFile",
           "Observation-secret-observation.json"), jsonContents);
       assertNotContainsEqual(JsAssert.json("""
@@ -2208,7 +2213,7 @@ class ProcessingTest {
     }
   }
 
-  /** Not in TS: --require-latest checks fhir-ig-tools releases (core-divergences.md T3); the fetch is stubbed. */
+  /** Not in TS: --require-latest-port checks fhir-ig-tools releases (core-divergences.md T3); the fetch is stubbed. */
   @Nested
   @DisplayName("#checkLatestPortRelease()")
   class CheckLatestPortRelease {
@@ -2240,7 +2245,7 @@ class ProcessingTest {
     void asksGitHubForTheLatestRelease() {
       answers.add(() -> release("v0.2.0", "jekyll.jar", "sushi.jar"));
       assertTrue(Processing.checkLatestPortRelease("0.2.0").ok());
-      assertEquals(List.of("https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest"), urls);
+      assertEquals(List.of("https://api.github.com/repos/FHIR/fhir-ig-tools/releases/latest"), urls);
     }
 
     @Test
@@ -2257,8 +2262,8 @@ class ProcessingTest {
       assertFalse(c.ok());
       assertEquals("Current SUSHI version (SUSHI 3.21.1 (Java port, fhir-ig-tools release 0.2.0)) is not the latest"
           + " version: the latest fhir-ig-tools release is 0.3.0. Upgrade to the latest release"
-          + " (https://github.com/jmandel/fhir-ig-tools/releases/latest: sushi.jar, or the sushi wrapper, which pins its"
-          + " version) or run SUSHI again without the --require-latest flag.", c.message());
+          + " (https://github.com/FHIR/fhir-ig-tools/releases/latest: sushi.jar, or the sushi wrapper, which pins its"
+          + " version) or run SUSHI again without the --require-latest-port flag.", c.message());
     }
 
     @Test
@@ -2293,7 +2298,7 @@ class ProcessingTest {
       assertFalse(c.ok());
       assertNull(c.latest());
       assertContainsText("could not be checked: the latest fhir-ig-tools release is undetermined"
-          + " (https://api.github.com/repos/jmandel/fhir-ig-tools/releases/latest: Request failed with status code 403).",
+          + " (https://api.github.com/repos/FHIR/fhir-ig-tools/releases/latest: Request failed with status code 403).",
           c.message());
       answers.add(() -> JsAssert.json("{\"message\":\"Not Found\"}"));
       assertContainsText("the answer has no tag_name", Processing.checkLatestPortRelease("0.2.0").message());

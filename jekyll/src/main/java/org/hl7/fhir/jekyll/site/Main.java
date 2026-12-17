@@ -1,6 +1,8 @@
 package org.hl7.fhir.jekyll.site;
 
 import java.nio.file.Path;
+import org.hl7.fhir.jekyll.io.SiteFiles;
+import org.hl7.fhir.jekyll.liquid.RubyTime;
 import java.util.Locale;
 import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
 
@@ -9,15 +11,45 @@ import org.hl7.fhir.jekyll.kramdown.MarkdownSafety;
  * with the working directory set to temp/pages). Prints Jekyll's console lines; the publisher
  * keys on "Source:", "Liquid Exception:" and "done in" (PublisherGenerator#passJekyllFilter).
  *
- * usage: build [--source DIR] (--destination|-d) DIR
+ * usage: build [options]; see {@link #USAGE} (-s/--source, -d/--destination, --config, --safe,
+ * --timezone, --markdown-safety, --markdown-allow-elements, --markdown-block-elements, -h/--help)
  */
 public final class Main {
   private Main() {}
 
   static int renderThreads() {
-    String v = System.getenv("SHIM_RENDER_THREADS");
-    return v != null ? Integer.parseInt(v) : Math.max(1, Runtime.getRuntime().availableProcessors());
+    return threadsFromEnv("SHIM_RENDER_THREADS", Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors())));
   }
+
+  /** A thread count from the environment. A value that is not a positive integer warns and gives the default. */
+  static int threadsFromEnv(String name, int fallback) {
+    return parseThreads(name, System.getenv(name), fallback);
+  }
+
+  static int parseThreads(String name, String value, int fallback) {
+    if (value == null || value.isBlank()) return fallback;
+    try {
+      int n = Integer.parseInt(value.trim());
+      if (n > 0) return n;
+    } catch (NumberFormatException e) {
+      // warned below
+    }
+    System.err.println("warning: ignoring " + name + "=" + value + " (not a positive integer); using " + fallback);
+    return fallback;
+  }
+
+  static final String USAGE = String.join(System.lineSeparator(),
+      "usage: build [options]",
+      "  -s, --source DIR         site source (default: current directory)",
+      "  -d, --destination DIR    output directory (default: SOURCE/_site)",
+      "      --config FILE        site configuration file (default: SOURCE/_config.yml)",
+      "      --safe               mark the build safe. Unlike Ruby Jekyll, this also ignores",
+      "                           SOURCE/_config.yml unless it is passed with --config.",
+      "      --timezone ZONE      time zone for dates, e.g. UTC or America/Chicago",
+      "      --markdown-safety MODE, --markdown-allow-elements LIST, --markdown-block-elements LIST",
+      "                           active-content policy for Markdown output",
+      "  -h, --help               show this text",
+      "environment: SHIM_RENDER_THREADS, SHIM_IO_THREADS (positive integers)");
 
   /** Renders pages in parallel (each thread has its own include-template cache); errors surface in page order. */
   static void renderAll(Site site, PageRenderer renderer) throws Exception {
@@ -27,12 +59,14 @@ public final class Main {
   static void renderAll(Site site, PageRenderer renderer, int threads) throws Exception {
     if (threads <= 1 || !(renderer instanceof JekyllRenderer)) {
       for (Site.Page p : site.pages) {
+        site.checkCancelled();
         renderOne(site, renderer, p);
       }
       return;
     }
+    java.time.ZoneId zone = RubyTime.buildZone();
     java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
-      Thread t = new Thread(null, r, "render", 64L << 20); // deep Liquid/kramdown recursion headroom
+      Thread t = new Thread(null, () -> RubyTime.inZone(zone, r), "render", 64L << 20); // deep Liquid/kramdown recursion headroom
       t.setDaemon(true);
       return t;
     });
@@ -40,6 +74,7 @@ public final class Main {
       java.util.List<java.util.concurrent.Future<?>> fs = new java.util.ArrayList<>();
       for (Site.Page p : site.pages) {
         fs.add(ex.submit(() -> {
+          site.checkCancelled();
           renderOne(site, renderer, p);
           return null;
         }));
@@ -55,12 +90,7 @@ public final class Main {
         }
       }
     } finally {
-      ex.shutdownNow();
-      // pages already rendering finish (a render isn't interruptible): wait, so nothing writes into the staging
-      // folder after the caller has removed it (Site#abortOutput)
-      while (!ex.awaitTermination(1, java.util.concurrent.TimeUnit.MINUTES)) {
-        // keep waiting
-      }
+      Builder.stopWorkers(ex);
     }
   }
 
@@ -120,6 +150,7 @@ public final class Main {
   public static void main(String[] args) throws Exception {
     Path source = Path.of(".");
     Path dest = null;
+    org.hl7.fhir.jekyll.Shim.Options options = new org.hl7.fhir.jekyll.Shim.Options();
     String safetyMode = null;
     String allowElements = null;
     String blockElements = null;
@@ -142,6 +173,29 @@ public final class Main {
         continue;
       }
       switch (a) {
+        case "--safe": options.safe(true); break;
+        case "--config":
+        case "--timezone":
+          if (++i >= args.length) {
+            System.err.println("missing value for " + a);
+            System.exit(2);
+            return;
+          }
+          if (a.equals("--config")) options.configFile(Path.of(args[i]));
+          else {
+            try {
+              options.timeZone(java.time.ZoneId.of(args[i]));
+            } catch (java.time.DateTimeException e) {
+              System.err.println("invalid value for --timezone: " + args[i] + " (expected a zone such as UTC or America/Chicago)");
+              System.err.println(USAGE);
+              System.exit(2);
+              return;
+            }
+          }
+          break;
+        case "--help": case "-h":
+          System.out.println(USAGE);
+          return;
         case "--destination": case "-d": dest = Path.of(args[++i]); break;
         case "--source": case "-s": source = Path.of(args[++i]); break;
         case "--markdown-safety": safetyMode = args[++i]; break;
@@ -171,7 +225,7 @@ public final class Main {
       return;
     }
     try {
-      Builder.build(source, dest, new org.hl7.fhir.jekyll.Shim.Options()
+      Builder.build(source, dest, options
           .log(System.out::println)
           .markdownSafety(safety));
     } catch (org.hl7.fhir.jekyll.ShimException e) {
@@ -193,16 +247,16 @@ public final class Main {
    */
   static void reportIncludeUse(Site site, JekyllRenderer r, String outFile) throws java.io.IOException {
     java.nio.file.Path dir = site.source.resolve("_includes");
-    if (!java.nio.file.Files.isDirectory(dir)) {
+    if (!SiteFiles.isDirectory(dir)) {
       return;
     }
     java.util.Set<String> used = r.inclusionsByName.keySet();
     long[] n = new long[4]; // files, bytes, used files, used bytes
     java.util.List<String> unused = new java.util.ArrayList<>();
-    try (java.util.stream.Stream<java.nio.file.Path> s = java.nio.file.Files.walk(dir)) {
-      for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) s.filter(java.nio.file.Files::isRegularFile).sorted()::iterator) {
+    try (java.util.stream.Stream<java.nio.file.Path> s = SiteFiles.walk(dir)) {
+      for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) s.filter(SiteFiles::isRegularFile).sorted()::iterator) {
         String rel = dir.relativize(p).toString().replace('\\', '/');
-        long size = java.nio.file.Files.size(p);
+        long size = SiteFiles.size(p);
         n[0]++;
         n[1] += size;
         if (used.contains(rel)) {
@@ -213,7 +267,7 @@ public final class Main {
         }
       }
     }
-    java.nio.file.Files.write(java.nio.file.Path.of(outFile), unused);
+    SiteFiles.write(java.nio.file.Path.of(outFile), unused);
     System.err.printf(Locale.ROOT, "SHIM_INCLUDES files=%d bytes=%d used_files=%d used_bytes=%d unused_files=%d unused_bytes=%d%n",
         n[0], n[1], n[2], n[3], n[0] - n[2], n[1] - n[3]);
   }

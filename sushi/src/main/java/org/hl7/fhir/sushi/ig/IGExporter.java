@@ -879,7 +879,7 @@ public class IGExporter {
       if (Js.truthy(item.url)) {
         menuItem.append("<a ");
         if (isTrue(item.openInNewTab)) menuItem.append("target=\"_blank\" ");
-        menuItem.append("href=\"").append(item.url).append("\">");
+        menuItem.append("href=\"").append(encodeMenuXml(item.url)).append("\">");
       }
       menuItem.append(encodeMenuName(item.name));
       if (Js.truthy(item.url)) {
@@ -917,12 +917,16 @@ public class IGExporter {
   private static final Pattern BARE_AMP = Pattern.compile("&(?!quot;|apos;|lt;|gt;|amp;)");
 
   private String encodeMenuName(String name) {
-    String escapedName = name;
     if (ESCAPED.matcher(Js.toStr(undef(name))).find()) {
       FshLogger.logger.warn("SUSHI now supports automatically escaping characters in XML. You can safely replace the "
           + "escaped character with the unescaped character in the following menu configuration item: " + name
           + ". SUSHI will escape it when generating the menu.xml file.");
     }
+    return encodeMenuXml(name);
+  }
+
+  /** Both menu labels and href values accept the five predefined XML entities from existing IGs. */
+  private static String encodeMenuXml(String escapedName) {
     if (escapedName == null) throw new NullPointerException("Cannot read properties of undefined (reading 'replace')");
     escapedName = escapedName.replace("\"", "&quot;");
     escapedName = escapedName.replace("'", "&apos;");

@@ -34,8 +34,7 @@ Ruby sources as optional git submodules for developers.
 | semver | 7.8.5 | ISC | `org.hl7.fhir.sushi.ig`, `org.hl7.fhir.sushi.utils` |
 
 `sushi.jar` also bundles, unchanged, the libraries listed in
-[Libraries bundled in sushi.jar](#libraries-bundled-in-sushijar) below. `jekyll.jar` bundles nothing but this
-repository's own code.
+[Libraries bundled in sushi.jar](#libraries-bundled-in-sushijar) below. `jekyll.jar` also bundles the Apache-2.0 licensed org.hl7.fhir.utilities 7.0.10 for ManagedFileAccess. Its transitive dependencies are excluded.
 
 ---
 
@@ -929,7 +928,7 @@ and the repository's license are in the jar under `META-INF/fhir-ig-tools/`.
 
 | Library | Version | License |
 |---|---|---|
-| HL7 FHIR core: org.hl7.fhir.utilities, org.hl7.fhir.r4, org.hl7.fhir.r4b, org.hl7.fhir.r5 (`ca.uhn.hapi.fhir`) | 7.0.6 | Apache-2.0 |
+| HL7 FHIR core: org.hl7.fhir.utilities, org.hl7.fhir.r4, org.hl7.fhir.r4b, org.hl7.fhir.r5 (`ca.uhn.hapi.fhir`) | 7.0.10 | Apache-2.0 |
 | XPP3 / MXP1 (`org.codelibs:xpp3`, the XML pull parser core's XML parsers use) | 1.1.4c.0 | MXP1 (`org.xmlpull.mxp1`): Indiana University Extreme! Lab Software License 1.2 (text below; its POM declares "The Apache Software License, Version 1.1"); XMLPULL V1 API (`org.xmlpull.v1`): its sources refer to the LICENSE.txt at http://www.xmlpull.org/, which places the API in the public domain |
 | HAPI FHIR base (`ca.uhn.hapi.fhir:hapi-fhir-base`) | 8.10.0 | Apache-2.0 |
 | Apache Commons Compress, Codec, IO, Lang, Net, Text | 1.26.0, 1.15, 2.15.1, 3.14.0, 3.9.0, 1.10.0 | Apache-2.0 |

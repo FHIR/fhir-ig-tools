@@ -3171,6 +3171,19 @@ class IGExporterIGTest {
     }
 
     @Test
+    void menuTextAndLinkRoundTripThroughXml() throws Exception {
+      config.menu.get(0).name = "Café & 'quotes' <label>";
+      config.menu.get(0).url = "search.html?q=\"A\"&b=two&amp;c=three";
+      exporter.addMenuXML(tempOut);
+      String text = fs.readFileSync(path.join(tempOut, "fsh-generated", "includes", "menu.xml"), "utf-8");
+      var parser = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+      var doc = parser.parse(new org.xml.sax.InputSource(new java.io.StringReader("<root>" + text + "</root>")));
+      var link = (org.w3c.dom.Element) doc.getElementsByTagName("a").item(0);
+      assertEquals(config.menu.get(0).name, link.getTextContent());
+      assertEquals("search.html?q=\"A\"&b=two&c=three", link.getAttribute("href"));
+    }
+
+    @Test
     @DisplayName("IGExporter #customized-ig-with-nested-resources should add only non-nested resource references to the ImplementationGuide resource")
     void shouldAddOnlyNonNestedResourceReferencesToTheImplementationGuideResource() {
       exporter.export(tempOut);
@@ -3211,7 +3224,7 @@ class IGExporterIGTest {
     @DisplayName("IGExporter #customized-ig-with-nested-resources should warn on deeply nested resources")
     void shouldWarnOnDeeplyNestedResources() {
       exporter.export(tempOut);
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       assertTrue(warning.contains("The following files were not added to the ImplementationGuide JSON"));
       assertTrue(warning.contains(path.join("nested1", "StructureDefinition-MyTitlePatient.json")));
       assertTrue(warning.contains(path.join("nested2", "ValueSet-MyVS.json")));
@@ -3228,7 +3241,7 @@ class IGExporterIGTest {
       fixtures = path.join(__dirname, "fixtures", "customized-ig-with-nested-resources");
       defs.loadCustomResources(path.join(fixtures, "input"));
       exporter.export(tempOut);
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       assertTrue(warning.contains("The following files were not added to the ImplementationGuide JSON"));
       assertTrue(warning.contains(path.join("nested1", "StructureDefinition-MyTitlePatient.json")));
       assertTrue(warning.contains(path.join("nested2", "ValueSet-MyVS.json")));
@@ -3254,7 +3267,7 @@ class IGExporterIGTest {
       exporter = new IGExporter(pkg, defs, path.resolve(fixtures));
       exporter.export(tempOut);
       assertEquals(1, loggerSpy.getAllMessages("warn").size());
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       assertFalse(warning.contains(path.join("path-resource-double-nest", "john", "Patient-John.json")));
       assertFalse(warning.contains(path.join("path-resource-double-nest", "jack", "examples", "Patient-Jack.json")));
     }
@@ -3274,10 +3287,10 @@ class IGExporterIGTest {
       exporter = new IGExporter(pkg, defs, path.resolve(fixtures));
       exporter.export(tempOut);
       assertEquals(1, loggerSpy.getAllMessages("warn").size());
-      String warning = loggerSpy.getFirstMessage("warn");
+      String warning = loggerSpy.getFirstMessage("warn").replace('\\', '/');
       var warningLines = Arrays.asList(warning.split("\n", -1));
       List<Object> johnLine = filter(warningLines, (w) -> Js.truthy(((String) w).contains(path.join("path-resource-double-nest", "john", "Patient-John.json"))));
-      List<Object> jackLine = filter(warningLines, (w) -> Js.truthy(((String) w).contains(path.join("path-resource-double-nest", "john", "Patient-John.json"))));
+      List<Object> jackLine = filter(warningLines, (w) -> Js.truthy(((String) w).contains(path.join("path-resource-double-nest", "jack", "examples", "Patient-Jack.json"))));
       // Check that both nested files are logged in the warning, but check that they're only there once
       assertEquals(1, johnLine.size());
       assertEquals(1, jackLine.size());

@@ -13,6 +13,34 @@ curl -fLO https://github.com/jmandel/fhir-ig-tools/releases/latest/download/jeky
 java -jar publisher.jar -ig . -jekyll "$PWD/jekyll-shim"    # first run fetches and verifies jekyll.jar, then works offline
 ```
 
+### Publisher configuration in this source revision
+
+Build the current jar and point the source checkout wrapper at it when testing a publisher that
+passes `build --safe --source DIR --config FILE --destination DIR`. Earlier release wrappers may
+download a jar without this interface. The CLI accepts one explicit YAML file. The equivalent
+embedded options are `new Shim.Options().safe(true).configFile(file).timeZone(zone)`.
+An explicit file is required to exist. Empty YAML supplies an empty configuration. Safe mode
+sets `site.safe` and skips local configuration discovery: unlike Ruby Jekyll's `--safe`, it
+ignores `SOURCE/_config.yml` unless that file is passed with `--config` (or `configFile`), and
+the build log names the skipped file. The Java renderer has no Ruby plugin
+loader. The publisher passes JavaScript through as content. Static assets keep their original bytes.
+JavaScript files with YAML front matter use the same Liquid processing as other pages.
+The renderer never runs the site's scripts. The publisher adapter selects MarkdownSafety.OFF
+to preserve inline scripts. Standalone builds retain their existing strip-warn default.
+Any browser-side content policy belongs to the publication workflow.
+
+Use `--timezone UTC` for reproducible comparisons. The default follows the host, and a build's
+zone is scoped to its own workers. Render parallelism defaults to the smaller of eight and the
+number of available processors. Override with `SHIM_RENDER_THREADS` or `Options.renderThreads`.
+A `SHIM_RENDER_THREADS` or `SHIM_IO_THREADS` value that is not a positive integer is ignored
+with a warning. An invalid `--timezone` is an error (exit status 2, with the usage text);
+`build --help` prints the options.
+Interrupting the thread that called `Shim.build` cancels the build: workers stop before the next
+page or static copy, `Shim.build` waits for writers to finish and throws `ShimException`
+("interrupted"); the staged output is discarded, not committed. An interrupt that arrives after the output
+is committed returns the result with the thread's interrupt flag set. Pages already rendering run
+to completion, so use an isolated JVM for a hard deadline.
+
 ## Why
 
 To render an IG's narrative pages, the publisher writes `temp/pages` and runs `jekyll build`. That puts
@@ -155,8 +183,7 @@ repository (like `gradlew`) or put it on your `PATH`. To move to a newer version
   Jekyll source folder: `java -jar jekyll.jar build --destination ../output`.
 
 From source: `./build.sh -B -pl jekyll -am package` (Maven) builds `jekyll/target/jekyll.jar`. It uses your JDK and
-Maven, or the reference Docker image if there is no working JDK or `mvn`; `./build.sh --fast` is a plain-`javac`
-build that needs only a JDK. See [Building and testing](../README.md#building-and-testing) and [`docs/MONOREPO.md`](../docs/MONOREPO.md).
+Maven, or the reference Docker image if there is no working JDK or `mvn`; `./build.sh --fast` uses javac; for the full, site and YAML builds it first runs a Maven bootstrap when `jekyll/target/jekyll.jar` is missing or older than the POMs. See [Building and testing](../README.md#building-and-testing) and [`docs/MONOREPO.md`](../docs/MONOREPO.md).
 
 Knobs (all optional): `SHIM_RENDER_THREADS`, `SHIM_IO_THREADS`, `SHIM_TIMING=1`, `SHIM_MARKDOWN_SAFETY` (`off|warn|strip|strip-warn|error`, default `strip-warn`), `SHIM_MARKDOWN_ALLOW_ELEMENTS`, `SHIM_MARKDOWN_BLOCK_ELEMENTS`.
 
@@ -196,8 +223,11 @@ parallel. See `../docs/TRACKER.md` for the current plan, and `../docs/archive/TR
 (D1–D10) and task IDs of the work up to v0.1.0.
 
 ### Ground rules
-- **No external dependencies.** JDK only (plus the repo's own `common` module), Java 17 language level
-  (`--release 17`); runs on JDK 21.
+- **Java 17 and FHIR utilities.** Site access goes through SiteFiles and Core ManagedFileAccess.
+  The standalone jar includes FHIR utilities and excludes its transitive libraries. Those classes are not
+  relocated, so an embedding application uses the thin `fhir-ig-jekyll` jar with its own FHIR utilities
+  ([`INTEGRATION.md`](INTEGRATION.md)). Refused paths read as missing to the existence probes; `ManagedPolicyCheck`
+  checks the policy against `jekyll.jar` alone.
 - **Ports, not look-alikes (D2).** Mirror the Ruby source structure (roughly one Java class per Ruby
   file/class, same method names where sensible) so a reviewer can put the two side by side. Comment
   each class with the Ruby file it ports, e.g. `// port of liquid-4.0.4/lib/liquid/variable.rb`.
